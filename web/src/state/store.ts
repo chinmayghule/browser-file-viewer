@@ -23,6 +23,10 @@ type State = {
   lspEnabled: boolean
   settingsOpen: boolean
   settings: Settings
+  /** Caret position in the active tab, 1-based. */
+  cursor: { line: number; col: number }
+  /** Whether the sidebar is shown (Ctrl+B). */
+  sidebarOpen: boolean
 }
 
 export type Settings = {
@@ -75,6 +79,8 @@ const [state, setState] = createStore<State>({
   lspEnabled: true,
   settingsOpen: false,
   settings: readSettings(),
+  cursor: { line: 1, col: 1 },
+  sidebarOpen: true,
 })
 
 let searchAbort: AbortController | undefined
@@ -271,6 +277,17 @@ export const actions = {
 
   setDoc(path: string, doc: string): void {
     patchTab(path, { doc })
+  },
+
+  setCursor(line: number, col: number): void {
+    setState((s) => {
+      s.cursor.line = line
+      s.cursor.col = col
+    })
+  },
+
+  toggleSidebar(): void {
+    update({ sidebarOpen: !state.sidebarOpen })
   },
 
   toggleMode(path: string): void {

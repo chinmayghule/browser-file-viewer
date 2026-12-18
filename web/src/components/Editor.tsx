@@ -23,6 +23,7 @@ type Props = {
   openTabs: string[]
   onChange: (path: string, doc: string) => void
   onSave: (path: string) => void
+  onCursor: (line: number, col: number) => void
 }
 
 /**
@@ -79,6 +80,11 @@ export function Editor(props: Props) {
         ...(store.settings.wordWrap ? [EditorView.lineWrapping] : []),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) props.onChange(path, u.state.doc.toString())
+          if (u.selectionSet || u.docChanged) {
+            const head = u.state.selection.main.head
+            const line = u.state.doc.lineAt(head)
+            props.onCursor(line.number, head - line.from + 1)
+          }
         }),
         theme,
       ],
@@ -106,6 +112,9 @@ export function Editor(props: Props) {
     if (my !== seq) return
     current.setState(state)
     current.focus()
+    const head = state.selection.main.head
+    const line = state.doc.lineAt(head)
+    props.onCursor(line.number, head - line.from + 1)
   }
 
   createEffect(

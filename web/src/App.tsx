@@ -28,6 +28,14 @@ export default function App() {
           e.preventDefault()
           actions.toggleSettings()
         }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
+          e.preventDefault()
+          actions.toggleSidebar()
+        }
+        if (e.altKey && e.key === 'w') {
+          e.preventDefault()
+          if (store.active) actions.closeTab(store.active)
+        }
       }
       window.addEventListener('keydown', onKey)
       const stop = actions.watch()
@@ -87,15 +95,15 @@ export default function App() {
 
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
   const sidebarRight = () => store.settings.sidebarSide === 'right'
+  const columns = () => {
+    const width = store.sidebarOpen ? 'var(--sidebar-width)' : '0px'
+    return sidebarRight() ? `grid-cols-[1fr_${width}]` : `grid-cols-[${width}_1fr]`
+  }
 
   return (
-    <div
-      class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${
-        sidebarRight() ? 'grid-cols-[1fr_var(--sidebar-width)]' : 'grid-cols-[var(--sidebar-width)_1fr]'
-      }`}
-    >
+    <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
       <aside
-        class={`row-span-2 flex min-h-0 flex-col bg-sidebar ${
+        class={`row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
           sidebarRight() ? 'col-start-2 border-l border-border' : 'border-r border-border'
         }`}
       >
@@ -137,6 +145,7 @@ export default function App() {
                   openTabs={store.tabs.map((t) => t.path)}
                   onChange={actions.setDoc}
                   onSave={(p) => void actions.save(p)}
+                  onCursor={(line, col) => actions.setCursor(line, col)}
                 />
               }>
                 <MarkdownPreview doc={tab().doc} />

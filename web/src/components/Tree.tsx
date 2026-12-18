@@ -25,14 +25,16 @@ function Row(props: { row: Row }) {
   const expanded = () => !!store.expanded[entry().path]
   return (
     <div
-      class={`tree-row${store.active === entry().path ? ' active' : ''}`}
+      class={`flex items-center gap-1 h-6 px-1.5 mx-1 rounded-sm cursor-pointer select-none whitespace-nowrap overflow-hidden hover:bg-accent${store.active === entry().path ? ' bg-secondary' : ''}`}
       style={{ 'padding-left': `${8 + props.row.depth * 12}px` }}
       role="treeitem"
       aria-expanded={isDir() ? (expanded() ? 'true' : 'false') : undefined}
       onClick={() => void (isDir() ? actions.toggleDir(entry().path) : actions.openFile(entry().path))}
     >
-      <span class="chev">{isDir() ? (expanded() ? '\u25be' : '\u25b8') : ''}</span>
-      <span class={isDir() ? 'tree-dir' : 'tree-file'}>{entry().name}</span>
+      <span class="flex-none w-3 inline-block text-center text-muted-foreground">
+        {isDir() ? (expanded() ? '\u25be' : '\u25b8') : ''}
+      </span>
+      <span class={isDir() ? 'text-[var(--dir)]' : undefined}>{entry().name}</span>
     </div>
   )
 }
@@ -59,7 +61,7 @@ export function Tree() {
 
   return (
     <div
-      class="tree"
+      class="flex-1 overflow-auto min-h-0"
       role="tree"
       ref={container}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
@@ -70,7 +72,7 @@ export function Tree() {
         </div>
       </div>
       <Show when={rows().length === 0}>
-        <div class="tree-empty">empty project</div>
+        <div class="p-2 text-muted-foreground">empty project</div>
       </Show>
     </div>
   )

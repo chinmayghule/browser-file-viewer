@@ -3,11 +3,13 @@ import { actions, isDirty, store } from '../state/store'
 
 export function Tabs() {
   return (
-    <div class="tabs" role="tablist">
+    <div class="flex overflow-x-auto bg-sidebar border-b border-border" role="tablist">
       <For each={store.tabs}>
         {(tab) => (
           <div
-            class={`tab${store.active === tab.path ? ' active' : ''}`}
+            class={`flex items-center gap-1.5 max-w-[var(--tab-max-width)] my-1 ml-1 rounded-md px-2.5 py-1 text-muted-foreground cursor-pointer whitespace-nowrap ${
+              store.active === tab.path ? 'bg-background text-foreground' : ''
+            }`}
             role="tab"
             aria-selected={store.active === tab.path ? 'true' : 'false'}
             draggable="true"
@@ -23,19 +25,19 @@ export function Tabs() {
               if (e.button === 1) actions.closeTab(tab.path)
             }}
           >
-            <span class="tab-name">{tab.path.split('/').pop()}</span>
+            <span class="truncate">{tab.path.split('/').pop()}</span>
             <Show when={tab.changedOnDisk}>
-              <span class="stale" aria-label="changed on disk" title="changed on disk">
+              <span class="text-yellow-300" aria-label="changed on disk" title="changed on disk">
                 ⚠
               </span>
             </Show>
             <Show when={isDirty(tab)}>
-              <span class="dirty" aria-label="modified">
+              <span class="text-[var(--highlight)]" aria-label="modified">
         ●
               </span>
             </Show>
             <button
-              class="tab-close"
+              class="cursor-pointer rounded-[3px] px-0.5 text-sm leading-none hover:bg-secondary"
               aria-label={`close ${tab.path}`}
               onClick={(e) => {
                 e.stopPropagation()

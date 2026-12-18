@@ -86,28 +86,49 @@ export default function App() {
   )
 
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
+  const sidebarRight = () => store.settings.sidebarSide === 'right'
 
   return (
-    <div class={`app${store.settings.sidebarSide === 'right' ? ' sidebar-right' : ''}`}>
-      <aside class="sidebar">
+    <div
+      class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${
+        sidebarRight() ? 'grid-cols-[1fr_var(--sidebar-width)]' : 'grid-cols-[var(--sidebar-width)_1fr]'
+      }`}
+    >
+      <aside
+        class={`row-span-2 flex min-h-0 flex-col bg-sidebar ${
+          sidebarRight() ? 'col-start-2 border-l border-border' : 'border-r border-border'
+        }`}
+      >
         <Search />
         <Tree />
       </aside>
-      <div class="work">
+      <div class="flex min-h-0 min-w-0 flex-col">
         <Tabs />
         <Show when={activeTab()?.changedOnDisk}>
-          <div class="banner" role="alert">
+          <div
+            class="flex items-center gap-3 border-b border-border bg-[#3a3000] px-3 py-1.5 text-xs text-[#e5c07b]"
+            role="alert"
+          >
             <span>This file changed on disk while you were editing it.</span>
-            <button class="banner-btn" onClick={() => void actions.reloadTab(store.active!)}>
+            <button
+              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[#4a3d00]"
+              onClick={() => void actions.reloadTab(store.active!)}
+            >
               Reload from disk
             </button>
-            <button class="banner-btn" onClick={() => actions.dismissChangedOnDisk(store.active!)}>
+            <button
+              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[#4a3d00]"
+              onClick={() => actions.dismissChangedOnDisk(store.active!)}
+            >
               Keep my version
             </button>
           </div>
         </Show>
-        <section class="pane">
-          <Show when={activeTab()} fallback={<div class="empty-pane">Open a file from the tree</div>}>
+        <section class="flex min-h-0 flex-1">
+          <Show
+            when={activeTab()}
+            fallback={<div class="flex flex-1 items-center justify-center text-muted-foreground">Open a file from the tree</div>}
+          >
             {(tab) => (
               <Show when={tab().mode === 'preview' && isMarkdown(tab().path)} fallback={
                 <Editor

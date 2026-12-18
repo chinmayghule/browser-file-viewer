@@ -146,5 +146,5 @@ export function Editor(props: Props) {
 
   onCleanup(() => view?.destroy())
 
-  return <div class="editor-host" ref={host} />
+  return <div class="min-h-0 min-w-0 flex-1" ref={host} />
 }

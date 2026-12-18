@@ -19,6 +19,9 @@ new one reaches parity, then delete it.
 - [x] P0 Skeleton: Go toolchain available; `server/` Go module; `web/` Vite + Solid
       scaffold; AGENTS commands and layout rewritten. (web/ `9e818e6`, docs `09af04b`,
       server module + HTTP API `0ccc3d0`-next.)
+- [x] P0.5 Styling stack: Tailwind v4 + Solid UI (the shadcn port for Solid, over
+      `@ui-sdk/solid`), old-app tokens and fonts, styles split by concern under
+      `web/src/styles/`. (`8b008f9`.)
 - [ ] P1 Server core: bind 127.0.0.1, per-session token (URL query/header), Origin check
       on WS; embedded frontend; FS API - lazy one-level listing, streaming read, atomic
       save (temp + rename), path-traversal guard, size caps. Go tests. One push per

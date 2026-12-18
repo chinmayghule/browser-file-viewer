@@ -8,6 +8,7 @@ Files never leave the machine. Product rules: `docs/intent.md`, `docs/spec.md`,
 
 - Web: `cd web && pnpm install`, `pnpm dev`, `pnpm build` (runs `tsc -b` + vite).
 - Server: `cd server && go vet ./... && go test ./... && go build ./...`.
+- Budget: `scripts/measure.sh` reports the server's idle RSS and CPU from /proc.
 - Legacy React viewer (root, frozen until parity, then deleted): `pnpm lint`,
   `pnpm typecheck`, `pnpm test:run`, `pnpm build`.
 - Verify before done: every applicable gate above, plus a browser smoke for UI work.
@@ -17,7 +18,10 @@ Files never leave the machine. Product rules: `docs/intent.md`, `docs/spec.md`,
 - `server/`: Go module. `cmd/bfv` entrypoint; `internal/server` (mux, auth, WS hub),
   `internal/fsops` (path safety, atomic save), `internal/watch` (fsnotify), `internal/lsp`
   (process manager, JSON-RPC framing), `internal/assets` (embedded `web/dist`).
-- `web/`: Vite + Solid 2 + TypeScript. CodeMirror 6 lives here; no React.
+- `web/`: Vite + Solid 2 + TypeScript. CodeMirror 6 lives here; no React. Styling is
+  Tailwind v4 + Solid UI (the shadcn port for Solid, over `@ui-sdk/solid`) with the
+  old app's oklch tokens; shared styles live under `web/src/styles/`, generated
+  components under `web/src/components/ui/`.
 - `docs/`: master files. Root `src/` is the legacy React app - do not extend it.
 
 ## Environment

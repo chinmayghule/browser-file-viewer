@@ -16,10 +16,10 @@ export function Search() {
   }
 
   return (
-    <div class="search">
+    <div class="flex flex-col min-h-0 border-b border-border">
       <input
         ref={input}
-        class="search-input"
+        class="m-2 px-2.5 py-1.5 bg-background text-foreground border border-border rounded-sm outline-none focus:border-[var(--highlight)]"
         placeholder="Search in files\u2026"
         aria-label="Search in files"
         onInput={(e) => onInput(e.currentTarget.value)}
@@ -28,14 +28,17 @@ export function Search() {
         }}
       />
       <Show when={store.searchResults.length > 0}>
-        <div class="search-results">
+        <div class="overflow-auto max-h-[40vh]">
           <For each={store.searchResults}>
             {(m) => (
-              <button class="search-hit" onClick={() => void actions.openFile(m.path)}>
-                <span class="hit-path">
+              <button
+                class="block w-full text-left bg-transparent border-0 text-foreground px-2 py-1 cursor-pointer hover:bg-accent"
+                onClick={() => void actions.openFile(m.path)}
+              >
+                <span class="block text-[var(--dir)] text-xs">
                   {m.path}:{m.line}
                 </span>
-                <span class="hit-text">{m.text.trim()}</span>
+                <span class="block truncate font-mono text-xs text-muted-foreground">{m.text.trim()}</span>
               </button>
             )}
           </For>

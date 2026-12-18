@@ -6,6 +6,7 @@ import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { Search } from './components/Search'
+import { Settings } from './components/Settings'
 import { Show } from 'solid-js'
 
 export default function App() {
@@ -18,6 +19,10 @@ export default function App() {
         if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
           e.preventDefault()
           document.querySelector<HTMLInputElement>('.search-input')?.focus()
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+          e.preventDefault()
+          actions.toggleSettings()
         }
       }
       window.addEventListener('keydown', onKey)
@@ -40,6 +45,20 @@ export default function App() {
         expanded: Object.keys(store.expanded).filter((p) => store.expanded[p]),
       }),
     () => actions.persistSession(),
+  )
+
+  // Apply settings to the document and keep them in localStorage.
+  createEffect(
+    () => [store.settings.theme, store.settings.fontSize, store.settings.zoom, store.settings.sidebarWidth] as const,
+    ([theme, fontSize, zoom, sidebarWidth]) => {
+      const root = document.documentElement
+      root.dataset.theme = theme
+      root.style.setProperty('--editor-font', `${fontSize}px`)
+      root.style.setProperty('--sidebar-width', `${sidebarWidth}px`)
+      const app = document.getElementById('root')
+      if (app) app.style.zoom = String(zoom)
+      actions.persistSettings()
+    },
   )
 
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
@@ -82,6 +101,7 @@ export default function App() {
         </section>
       </div>
       <StatusBar />
+      <Settings />
     </div>
   )
 }

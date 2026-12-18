@@ -21,6 +21,30 @@ type State = {
   searchResults: Match[]
   rootPath: string
   lspEnabled: boolean
+  settingsOpen: boolean
+  settings: Settings
+}
+
+export type Settings = {
+  theme: 'dark' | 'light' | 'system'
+  /** Editor font size in px. */
+  fontSize: number
+  /** Whole-app zoom factor. */
+  zoom: number
+  /** Sidebar width in px. */
+  sidebarWidth: number
+}
+
+const SETTINGS_KEY = 'bfv-settings'
+const defaultSettings: Settings = { theme: 'dark', fontSize: 13, zoom: 1, sidebarWidth: 260 }
+
+function readSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    return raw ? { ...defaultSettings, ...(JSON.parse(raw) as Partial<Settings>) } : defaultSettings
+  } catch {
+    return defaultSettings
+  }
 }
 
 const api = new Api(takeToken())
@@ -36,6 +60,8 @@ const [state, setState] = createStore<State>({
   searchResults: [],
   rootPath: '',
   lspEnabled: true,
+  settingsOpen: false,
+  settings: readSettings(),
 })
 
 let searchAbort: AbortController | undefined
@@ -89,6 +115,25 @@ export const actions = {
       update({ rootPath: info.root })
     } catch (err) {
       update({ status: `info failed: ${(err as Error).message}` })
+    }
+  },
+
+  /** Opens or closes the settings panel. */
+  toggleSettings(open?: boolean): void {
+    update({ settingsOpen: open ?? !state.settingsOpen })
+  },
+
+  setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+    setState((s) => {
+      s.settings[key] = value
+    })
+  },
+
+  persistSettings(): void {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings))
+    } catch {
+      // storage unavailable: settings just won't persist
     }
   },
 

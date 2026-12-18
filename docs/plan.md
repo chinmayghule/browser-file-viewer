@@ -43,7 +43,8 @@ new one reaches parity, then delete it.
 - [ ] P6 Comfort + polish: themes, app/per-file zoom, font settings, sidebar layout,
       session restoration; cross-browser verification; RAM/CPU measurement against the
       budget (server < 50MB idle, near-zero CPU; frontend 45-100MB). (Session restore
-      of tabs, order, active file, modes and expanded dirs done.)
+      of tabs, order, active file, modes and expanded dirs done. Settings panel -
+      theme light/dark/system, editor font size, app zoom, sidebar width - done.)
 - [ ] P7 Retirement: delete the old React app and its deps; final docs pass.
 
 ## Verification gates

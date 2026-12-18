@@ -10,6 +10,36 @@
   --accent: #0a84ff;
   --dir: #7ea6d8;
   --mono: 'Cascadia Code', ui-monospace, monospace;
+  --editor-font: 13px;
+  --sidebar-width: 260px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f3f3f3;
+  --panel-hover: #e9e9e9;
+  --active: #dcdcdc;
+  --border: #d4d4d4;
+  --text: #1f1f1f;
+  --muted: #616161;
+  --accent: #0060c0;
+  --dir: #35658f;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='system'] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --panel: #f3f3f3;
+    --panel-hover: #e9e9e9;
+    --active: #dcdcdc;
+    --border: #d4d4d4;
+    --text: #1f1f1f;
+    --muted: #616161;
+    --accent: #0060c0;
+    --dir: #35658f;
+  }
 }
 
 * {
@@ -29,7 +59,7 @@ body {
 
 .app {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: var(--sidebar-width) 1fr;
   grid-template-rows: 1fr auto;
   height: 100%;
   background: var(--bg);
@@ -334,4 +364,63 @@ body {
   color: #e57373;
   font-family: var(--mono);
   white-space: pre-wrap;
+}
+
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  z-index: 10;
+}
+
+.settings-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  width: min(420px, 90vw);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 40%);
+}
+
+.settings-panel h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+}
+
+.setting select,
+.setting input[type='number'] {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+}
+
+.setting input[type='range'] {
+  width: 160px;
+}
+
+.settings-close {
+  margin-top: 12px;
+  background: var(--active);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font: inherit;
 }

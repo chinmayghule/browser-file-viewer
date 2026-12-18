@@ -37,7 +37,7 @@ export function Editor(props: Props) {
 
   const theme = EditorView.theme({
     '&': { height: '100%' },
-    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: '13px' },
+    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'var(--editor-font)' },
     '.cm-content': { minHeight: '100%' },
   })
 

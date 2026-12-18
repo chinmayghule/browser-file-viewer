@@ -27,6 +27,9 @@ new one reaches parity, then delete it.
 - [ ] P2 Web shell: layout (sidebar tree, tab strip, editor pane, status bar); virtualized
       tree fed by the server; tabs; one CodeMirror EditorView with swapped EditorState per
       tab; dynamic language loading; Ctrl+S save. Push: `feat(web): editor shell`.
+      (Layout, lazy tree, tabs, CM6 editor with per-tab state, dynamic languages and save
+      are done and verified in Chrome and Firefox; virtualization, tab reorder and
+      per-file read modes remain.)
 - [ ] P3 Search + watcher: server-side content search endpoint; fsnotify watcher pushed
       over WebSocket (ignore .git/node_modules/dist/build); search panel and live tree
       refresh. Push: `feat: search and live file watching`.

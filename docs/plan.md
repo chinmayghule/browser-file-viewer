@@ -17,8 +17,8 @@ verification. History stays at the bottom, one line per shipped pass.
       rollback and progress; stress-test on `/home/paradox/projects/ecom-v0` only. (Engine, tests,
       store and UI done; real on-disk move/rename not yet tested in a browser.)
 - [x] 6 Fonts: Inter + Cascadia Code (cursive dropped by owner).
-- [ ] 7 Firefox freeze on large projects: reproduce with `/home/paradox/projects/ecom-v1`, profile,
-      fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; search's
+- [ ] 7 Firefox freeze on large projects: reproduce with `/home/paradox/projects/ecom-v1`,
+      profile, fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; search's
       background walk is now capped at 200 directories per query and yields between
       loads. Firefox still unverified.)
 - [x] 8 LSP for TS/JS in a worker, lazy-loaded, switchable off in settings.
@@ -76,3 +76,7 @@ verification. History stays at the bottom, one line per shipped pass.
   clobbers the saved session (guard set atomically); search walk capped and yielding;
   Monaco height/layout guards, duplicate-model guard and an error boundary with the
   static fallback; LSP on/off setting; dev-only `window.viewerStore` hook.
+- 2026-12-19 UX pass: markdown chrome only for code/diagrams/tables (prose keeps
+  typography spacing), copy button on code blocks, flat VS Code-like search results,
+  reload file / reload project actions, snapshot projects remembered by name so
+  Firefox and Safari restore sessions after re-picking the folder; 184 tests.

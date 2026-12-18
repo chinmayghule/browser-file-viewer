@@ -217,6 +217,35 @@ body {
   color: var(--accent);
 }
 
+.stale {
+  color: #e5c07b;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  background: #3a3000;
+  color: #e5c07b;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.banner-btn {
+  background: none;
+  border: 1px solid currentColor;
+  color: inherit;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.banner-btn:hover {
+  background: #4a3d00;
+}
+
 .status {
   grid-column: 2;
   display: flex;

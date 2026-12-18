@@ -39,6 +39,17 @@ export default function App() {
       </aside>
       <div class="work">
         <Tabs />
+        <Show when={activeTab()?.changedOnDisk}>
+          <div class="banner" role="alert">
+            <span>This file changed on disk while you were editing it.</span>
+            <button class="banner-btn" onClick={() => void actions.reloadTab(store.active!)}>
+              Reload from disk
+            </button>
+            <button class="banner-btn" onClick={() => actions.dismissChangedOnDisk(store.active!)}>
+              Keep my version
+            </button>
+          </div>
+        </Show>
         <section class="pane">
           <Show when={activeTab()} fallback={<div class="empty-pane">Open a file from the tree</div>}>
             {(tab) => (

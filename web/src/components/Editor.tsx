@@ -113,6 +113,19 @@ export function Editor(props: Props) {
     },
   )
 
+  // External doc changes (reload from disk, watcher refresh of a clean tab)
+  // rebuild the tab's state; local edits update the store from the same view,
+  // so they always match and never get here.
+  createEffect(
+    () => [props.path, props.doc] as const,
+    ([path, doc]) => {
+      if (!view || !shown || shown !== path) return
+      if (doc === view.state.doc.toString()) return
+      states.delete(path)
+      void show(path, doc)
+    },
+  )
+
   onCleanup(() => view?.destroy())
 
   return <div class="editor-host" ref={host} />

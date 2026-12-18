@@ -16,6 +16,11 @@ export function Tabs() {
             }}
           >
             <span class="tab-name">{tab.path.split('/').pop()}</span>
+            <Show when={tab.changedOnDisk}>
+              <span class="stale" aria-label="changed on disk" title="changed on disk">
+                ⚠
+              </span>
+            </Show>
             <Show when={isDirty(tab)}>
               <span class="dirty" aria-label="modified">
         ●

@@ -131,6 +131,22 @@ export const actions = {
     if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
   },
 
+  /** Discards local edits and takes the on-disk version. */
+  async reloadTab(path: string): Promise<void> {
+    try {
+      const doc = await api.read(path)
+      patchTab(path, { doc, saved: doc, changedOnDisk: false })
+      update({ status: `reloaded ${path} from disk` })
+    } catch (err) {
+      update({ status: `reload ${path} failed: ${(err as Error).message}` })
+    }
+  },
+
+  /** Keeps local edits; the next save overwrites the disk version. */
+  dismissChangedOnDisk(path: string): void {
+    patchTab(path, { changedOnDisk: false })
+  },
+
   async save(path: string): Promise<void> {
     const tab = tabOf(path)
     if (!tab) return

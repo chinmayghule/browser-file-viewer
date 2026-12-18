@@ -122,6 +122,18 @@ export const actions = {
     update({ active: path })
   },
 
+  /** Moves tab `from` before tab `to` (drag and drop on the tab strip). */
+  moveTab(from: string, to: string): void {
+    if (from === to) return
+    setState((s) => {
+      const index = s.tabs.findIndex((t) => t.path === from)
+      if (index < 0) return
+      const [tab] = s.tabs.splice(index, 1)
+      const target = s.tabs.findIndex((t) => t.path === to)
+      s.tabs.splice(target < 0 ? s.tabs.length : target, 0, tab)
+    })
+  },
+
   setDoc(path: string, doc: string): void {
     patchTab(path, { doc })
   },

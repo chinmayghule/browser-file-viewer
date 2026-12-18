@@ -10,6 +10,14 @@ export function Tabs() {
             class={`tab${store.active === tab.path ? ' active' : ''}`}
             role="tab"
             aria-selected={store.active === tab.path ? 'true' : 'false'}
+            draggable="true"
+            onDragStart={(e) => e.dataTransfer?.setData('text/plain', tab.path)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              const from = e.dataTransfer?.getData('text/plain')
+              if (from) actions.moveTab(from, tab.path)
+            }}
             onClick={() => actions.activate(tab.path)}
             onAuxClick={(e) => {
               if (e.button === 1) actions.closeTab(tab.path)

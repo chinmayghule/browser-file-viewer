@@ -4,93 +4,87 @@ What the app must do, as a checklist. A box is ticked only when the behavior is
 implemented and verified (tests or browser). Why: `intent.md`. What is in flight:
 `plan.md`.
 
-## Project and files
+## Server (Go, localhost only)
 
-- [x] FR1 Open a project: directory picker on Chromium (handle mode), otherwise
-      `<input webkitdirectory>` (snapshot mode).
-- [x] FR2 Handle mode lists directories lazily; only an expanded directory is read.
-- [x] FR3 Snapshot mode builds the tree from the picked files; it is read-only.
-- [x] FR4 Tree sorted directories-first, then case-insensitive by name.
-- [x] FR5 Search filters by path/name; while searching, unloaded directories are
-      listed in the background and matching branches are open with file names visible.
-- [x] FR6 Tabs: open several files, activate, close; closing the active tab activates
-      a neighbor.
-- [x] FR7 Tabs reorder by drag; the order persists.
-- [x] FR8 The file open in the viewer is highlighted in the tree.
-- [ ] FR9 Rename a file or folder from the tree (handle mode; read-write permission;
-      snapshot mode explains why not).
-- [ ] FR10 Drag a file or folder onto another folder to move it on disk (handle mode):
-      copy, verify, then delete the source; progress shown; partial copies rolled back.
+- [ ] FR1 Run and bind: `bfv [project-dir]` serves on 127.0.0.1 only and prints the URL
+      with a random per-session token; every request is token-checked (query or header,
+      constant-time compare); the Host header must be loopback; the WebSocket upgrade
+      validates Origin.
+- [ ] FR2 Static app: the built frontend is embedded in the binary (`go:embed`); hashed
+      assets cache immutable, `index.html` no-cache.
+- [ ] FR3 Listing: one directory level per request (`os.ReadDir`), directories first
+      then case-insensitive by name; no in-memory file cache.
+- [ ] FR4 Read: content streamed with `http.ServeContent` (Range, mtime); editor loads
+      are capped, binary and oversized files are refused with a clear reason.
+- [ ] FR5 Save: atomic - temp file in the same directory, fsync, rename, directory
+      fsync - and the original permissions are preserved; a failed save leaves the
+      original untouched.
+- [ ] FR6 Path safety: every requested path is cleaned and confined to the project
+      root; NUL bytes, `..` escapes and symlink escapes are rejected.
+- [ ] FR7 Search: content search runs server-side, streams results, is cancelable and
+      skips `.git`, `node_modules`, `dist`, `build`.
+- [ ] FR8 Watch: recursive fsnotify (watches added per directory), debounced, pushed
+      over the WebSocket; same ignore list; overflow triggers a rescan.
+- [ ] FR9 LSP: language servers spawn lazily per file type, JSON-RPC stdio is bridged
+      to the WebSocket, and an idle server is shut down and killed after a timeout.
 
-## Reading
+## Web (Solid + CodeMirror 6)
 
-- [x] FR11 Markdown opens in preview; the toolbar toggles preview and raw.
-- [x] FR12 Markdown is sanitized; fenced code is highlighted.
-- [x] FR13 Markdown blocks (table, code, mermaid, svg) get block chrome: scrollbars on
-      top and bottom while overflowing (sticky at the viewport edges), word-wrap toggle
-      for code, copy button for code, fullscreen overlay, zoom/pan in fullscreen for
-      mermaid and svg. Ordinary prose is not wrapped in chrome.
-- [ ] FR14 Mermaid diagrams render lazily; inline SVG renders safely.
-- [x] FR15 Code view: highlighting, line numbers, optional wrap, plain-text fallback.
-- [x] FR16 Binary files are not previewed; a clear note is shown instead.
-- [ ] FR17 TS/JS language intelligence from a web worker (diagnostics, hover,
-      completion), loaded lazily; can be switched off in settings.
-
-## Comfort
-
-- [x] FR18 Themes light/dark/system; system follows the OS live.
-- [x] FR19 App zoom (`Ctrl` `+/-/0`) and per-file zoom, remembered per file.
-- [x] FR20 Zoom widget `[+] [ 75% ] [-]`: click the percentage to type a value;
-      `+`/`-` step 5%.
-- [x] FR21 The file-zoom shortcut is configurable in settings.
-- [x] FR22 Settings: theme, app zoom, font size, font family, word wrap; persisted.
-- [x] FR23 Fonts: Inter for UI and reading, Cascadia Code for code.
-- [x] FR24 Status bar: path, lines, words, chars, mode, font size, app zoom, read-only.
-- [x] FR25 Persistence: settings and per-file zoom survive reloads (`bfv:state`).
-- [ ] FR26 Home page: recent projects, reopen with one click (permission prompt), close
-      the current project safely. Reopening restores the last session: open tabs in
-      their saved order, the active file, per-file modes and zooms, sidebar side and
-      width - the workflow survives a reload once the directory is re-trusted.
-
-## Shell
-
-- [x] FR27 Sidebar sits left or right and resizes by dragging (min/max clamped); both
-      persist.
-- [x] FR28 Keyboard: `Ctrl+B` sidebar, `Ctrl+,` settings, `Ctrl+P` search, `Alt+W` close
-      tab, `Ctrl+O` open project.
-- [x] FR29 Keyboard-reachable controls, focus styles, ARIA tree/tabs, resize separator.
+- [ ] FR10 Layout: sidebar tree, tab strip, editor pane, status bar; sidebar left or
+      right and resizable by dragging; both persist.
+- [ ] FR11 Tree: virtualized rows, lazy one-level loading, directories-first sort,
+      active file highlighted.
+- [ ] FR12 Tabs: open, activate, close (closing the active tab activates a neighbor),
+      reorder by drag; order persists with the session.
+- [ ] FR13 Editing: one `EditorView` with a swapped `EditorState` per tab; Ctrl+S
+      saves; a dirty marker per tab; an external change never overwrites a dirty
+      buffer silently.
+- [ ] FR14 Languages: syntax loads dynamically per file type (TS/JS, Go, Python,
+      Markdown, JSON at minimum); plain-text fallback.
+- [ ] FR15 LSP: diagnostics, hover and completion from the server bridge; can be
+      switched off in settings.
+- [ ] FR16 Markdown: rendered preview toggles with raw; sanitized; block chrome for
+      code, tables, mermaid and SVG; mermaid renders lazily.
+- [ ] FR17 Search: a project search panel shows streamed server results and opens
+      matches.
+- [ ] FR18 Comfort: themes light/dark/system, app zoom, per-file zoom, font family and
+      size, word wrap; all persisted.
+- [ ] FR19 Session: the last project and its open tabs (paths, order, active file,
+      modes) restore after a reload.
+- [ ] FR20 Status bar: path, language, cursor position, mode, dirty state.
+- [ ] FR21 Keyboard: Ctrl+B sidebar, Ctrl+, settings, Ctrl+P search, Alt+W close tab,
+      Ctrl+S save.
 
 ## Non-functional
 
-- [x] NFR1 No network calls from the app, no backend, no telemetry; files stay local.
-- [x] NFR2 Lean: small bundle; heavy features (mermaid, LSP) are lazy-loaded.
-- [x] NFR3 Feature detection, never UA sniffing.
-- [x] NFR4 Large input: highlighting skipped past 512 KB / 20k lines; reads capped at
-      5 MB with a clear message.
-- [x] NFR5 Unit tests for pure logic; Testing Library tests for the shell.
-- [ ] NFR6 No hardcoded values in components: colors, sizes and limits live in tokens
-      or named constants.
-- [ ] NFR7 Large snapshot projects (thousands of files) open without freezing Firefox.
-- [ ] NFR8 Cross-browser: every UI feature is verified in Firefox as well as Chromium
-      before it counts as done. Chromium-only capabilities (File System Access API) are
-      feature-detected and get a working fallback or a visible explanation in the same
-      change - never a silently missing control. No API or CSS trick ships because it
-      happens to work in Chrome.
+- [ ] NFR1 Security and privacy: loopback only, token, Origin check, CSP, no
+      telemetry, no external network calls; files never leave the machine.
+- [ ] NFR2 Budgets: the server stays under 50MB RSS at idle with near-zero idle CPU;
+      the frontend stays within 45-100MB RSS on a real project.
+- [ ] NFR3 Cross-browser: identical features in Chromium, Firefox and Safari - the
+      server does all filesystem work; verified in at least Chromium and Firefox.
+- [ ] NFR4 Lean frontend: small bundle; heavy features (mermaid, LSP, extra grammars)
+      lazy-load.
+- [ ] NFR5 Tests: Go unit tests for server logic, vitest for web logic and shell,
+      Playwright smoke for cross-browser checks.
+- [ ] NFR6 No hardcoded values: colors, sizes and limits live in tokens or named
+      constants.
+- [ ] NFR7 Large projects: a 35k-file project browses without freezing.
 
 ## Data model and persistence
 
-- Types in `src/lib/types.ts`: `ProjectSource` (`handle` | `snapshot`), `ProjectFile`,
-  `FileNode`, `OpenTab`, `Settings`, `ViewMode`.
-- localStorage `bfv:state` (zustand persist): `settings`, `fileZooms`, `sidebarOpen`.
-  IndexedDB `bfv:recents` holds directory handles plus each project's last session
-  (`tabs` with paths, modes and order, `activePath`); localStorage `bfv:last-project`
-  points at the project to resume. No file contents persisted - restored tabs are
-  re-read from disk after permission is re-granted.
+- Server: the project root comes from the CLI argument; the token is per run; nothing
+  is persisted server-side.
+- Web localStorage: settings, and per project the session (tab paths, order, active
+  path, modes). No file contents are persisted.
+- Wire: HTTP JSON for listings, reads and saves; WebSocket for watch events, search
+  streams and LSP traffic.
 
 ## Browser matrix
 
-| Capability           | Chromium | Firefox / Safari |
-| -------------------- | -------- | ---------------- |
-| Open directory       | picker   | folder input     |
-| Browse / read / view | yes      | yes              |
-| Rename / move        | yes      | no (explained)   |
+The server owns filesystem access, so every browser gets the same features.
+
+| Capability          | Chromium | Firefox | Safari |
+| ------------------- | -------- | ------- | ------ |
+| Browse / read / edit | yes     | yes     | yes    |
+| LSP / search / watch | yes     | yes     | yes    |

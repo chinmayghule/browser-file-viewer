@@ -10,8 +10,9 @@ verification. History stays at the bottom, one line per shipped pass.
 - [x] 2 Sidebar search: verify it opens the directory and shows the file name; load
       unloaded folders while searching.
 - [x] 3 Colored icons (sidebar file/folder types first).
-- [ ] 4 Tabs reorder by drag, order persisted locally. (Drag reorder works; whether
-      order persists across reloads is an open question for the owner.)
+- [ ] 4 Tabs reorder by drag, order persisted locally. (Owner confirmed: order must
+      persist across reloads when tabs were open. Saved per project with the session;
+      verification pending.)
 - [ ] 5 Sidebar drag-move of files and folders: transactional copy-verify-delete with
       rollback and progress; stress-test on `/projects/ecom-v0` only. (Engine, tests,
       store and UI done; real on-disk move/rename not yet tested in a browser.)
@@ -25,7 +26,8 @@ verification. History stays at the bottom, one line per shipped pass.
       LSP applies to opened files.)
 - [ ] 10 Home page with remembered projects, safe project close. (Home page, recents
       list and safe close done; reopening a remembered project needs a real
-      permission prompt, i.e. an owner check.)
+      permission prompt, i.e. an owner check. Reopening now restores the last
+      session: tabs and order, active file, modes, zooms, sidebar state.)
 - [x] 11 No-wrap code overflow: thin horizontal scrollbar at the bottom.
 - [x] 12 Active file highlighted in the sidebar.
 - [ ] 13 Rename files and folders in the sidebar. (Folder rename confirmed in Chrome;
@@ -49,6 +51,10 @@ verification. History stays at the bottom, one line per shipped pass.
 - "Lean" applies to the shipped product (no backend, small bundle, fast), not to
   refusing proven tooling.
 - Browser writes: no directory `move()` exists; use copy -> verify -> delete-source.
+- Session persistence: the directory handle and the project's session (tab paths,
+  modes, order, active file) live together in IndexedDB; restoring re-reads files
+  from disk after the browser re-grants permission. Snapshot projects cannot be
+  restored (no handle).
 - Master files are living checklists, not essays.
 
 ## Shipped

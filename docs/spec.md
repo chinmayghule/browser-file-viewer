@@ -47,7 +47,9 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [x] FR24 Status bar: path, lines, words, chars, mode, font size, app zoom, read-only.
 - [x] FR25 Persistence: settings and per-file zoom survive reloads (`bfv:state`).
 - [ ] FR26 Home page: recent projects, reopen with one click (permission prompt), close
-      the current project safely.
+      the current project safely. Reopening restores the last session: open tabs in
+      their saved order, the active file, per-file modes and zooms, sidebar side and
+      width - the workflow survives a reload once the directory is re-trusted.
 
 ## Shell
 
@@ -73,8 +75,11 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 - Types in `src/lib/types.ts`: `ProjectSource` (`handle` | `snapshot`), `ProjectFile`,
   `FileNode`, `OpenTab`, `Settings`, `ViewMode`.
-- localStorage `bfv:state` (zustand persist): `settings`, `fileZooms`, recent-project
-  metadata. Directory handles for recents go to IndexedDB. No file contents persisted.
+- localStorage `bfv:state` (zustand persist): `settings`, `fileZooms`, `sidebarOpen`.
+  IndexedDB `bfv:recents` holds directory handles plus each project's last session
+  (`tabs` with paths, modes and order, `activePath`); localStorage `bfv:last-project`
+  points at the project to resume. No file contents persisted - restored tabs are
+  re-read from disk after permission is re-granted.
 
 ## Browser matrix
 

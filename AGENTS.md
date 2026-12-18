@@ -22,6 +22,13 @@ Browser-only file viewer (React 19 + TypeScript + Vite, pnpm). No backend: files
 - `src/state/store.ts` - all app state (zustand; persists `settings` + `fileFontSizes` under `bfv:state`).
 - `src/components/` UI. Tailwind v4; theme tokens and global CSS in `src/index.css`; shadcn components on Base UI in `src/components/ui/`.
 
+## Commits
+
+- Work on `dev`, never `main` (protected).
+- Commit atomically: one verified unit per commit - a feature with its tests, or a docs update - using conventional messages (`feat:`, `fix:`, `docs:`).
+- Push after each commit: `git push origin dev`. Do not leave work sitting only on the local branch.
+- Never commit unverified work: run the gates first.
+
 ## Gotchas
 
 - Two project modes: `handle` (File System Access API, Chromium) and `snapshot` (`<input webkitdirectory>`). Rename works only in handle mode. Feature-detect, never UA-sniff.

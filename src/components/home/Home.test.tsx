@@ -31,6 +31,7 @@ vi.mock('../../lib/recentProjects', () => ({
     },
   ]),
   readLastProjectId: vi.fn(() => '1'),
+  hasProjectPermission: vi.fn(async () => false),
   addRecentProject: vi.fn(async () => {}),
   removeRecentProject: mocks.removeRecentProject,
   requestProjectAccess: vi.fn(async () => true),

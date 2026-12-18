@@ -80,3 +80,8 @@ verification. History stays at the bottom, one line per shipped pass.
   typography spacing), copy button on code blocks, flat VS Code-like search results,
   reload file / reload project actions, snapshot projects remembered by name so
   Firefox and Safari restore sessions after re-picking the folder; 184 tests.
+- 2026-12-19 Firefox LSP text vanishing at app zoom above ~106%: Monaco's 16777200px
+  `.lines-content` sentinel overflows Gecko's 17895697px maximum layout size once
+  zoomed, so the element collapsed to 0x0 and clipped every line (gutter stayed).
+  The sentinel is now divided by app x file zoom in index.css; verified in Firefox
+  at 120% and 120% x 150%, and unchanged in Chromium.

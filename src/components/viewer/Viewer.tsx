@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { ViewerProps } from '../../lib/types';
 import { isBinaryPath, isMarkdownPath, languageForPath } from '../../lib/highlight';
 import { RotateCcw } from 'lucide-react';
@@ -59,7 +60,7 @@ export function Viewer({
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
-        <div style={{ zoom }} className="min-h-full">
+        <div style={{ zoom, '--file-zoom': zoom } as CSSProperties} className="min-h-full">
           {binary ? (
             <div
               className="m-4 rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground"

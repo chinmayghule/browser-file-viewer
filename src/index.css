@@ -179,6 +179,16 @@
   zoom: var(--app-zoom);
 }
 
+/* Monaco sizes .lines-content to a 16777200px sentinel. Gecko's maximum layout
+   size is 17895697 CSS px, so any CSS zoom above ~106% overflows it and the
+   element collapses to 0x0: the gutter still renders but every line of text is
+   clipped away (Firefox). Divide the sentinel by the effective zoom so the
+   zoomed value always stays in range. Identity at 100%. */
+.monaco-editor .lines-content {
+  width: calc(16777200px / var(--app-zoom, 1) / var(--file-zoom, 1)) !important;
+  height: calc(16777200px / var(--app-zoom, 1) / var(--file-zoom, 1)) !important;
+}
+
 /* Thin, quiet scrollbars everywhere. */
 * {
   scrollbar-width: thin;

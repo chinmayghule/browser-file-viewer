@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { isDirty, store } from '../state/store'
+import { actions, isDirty, isMarkdown, store } from '../state/store'
 
 export function StatusBar() {
   const active = () => store.tabs.find((t) => t.path === store.active)
@@ -11,6 +11,11 @@ export function StatusBar() {
           <>
             <span>{tab().doc.split('\n').length} lines</span>
             <span class={isDirty(tab()) ? 'dirty' : undefined}>{isDirty(tab()) ? 'modified' : 'saved'}</span>
+            <Show when={isMarkdown(tab().path)}>
+              <button class="mode-toggle" onClick={() => actions.toggleMode(tab().path)}>
+                {tab().mode === 'preview' ? 'raw' : 'preview'}
+              </button>
+            </Show>
           </>
         )}
       </Show>

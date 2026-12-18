@@ -1,9 +1,10 @@
 import { createEffect } from 'solid-js'
-import { actions, store } from './state/store'
+import { actions, isMarkdown, store } from './state/store'
 import { Tabs } from './components/Tabs'
 import { Tree } from './components/Tree'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
+import { MarkdownPreview } from './components/MarkdownPreview'
 import { Search } from './components/Search'
 import { Show } from 'solid-js'
 
@@ -41,13 +42,17 @@ export default function App() {
         <section class="pane">
           <Show when={activeTab()} fallback={<div class="empty-pane">Open a file from the tree</div>}>
             {(tab) => (
-              <Editor
-                path={tab().path}
-                doc={tab().doc}
-                openTabs={store.tabs.map((t) => t.path)}
-                onChange={actions.setDoc}
-                onSave={(p) => void actions.save(p)}
-              />
+              <Show when={tab().mode === 'preview' && isMarkdown(tab().path)} fallback={
+                <Editor
+                  path={tab().path}
+                  doc={tab().doc}
+                  openTabs={store.tabs.map((t) => t.path)}
+                  onChange={actions.setDoc}
+                  onSave={(p) => void actions.save(p)}
+                />
+              }>
+                <MarkdownPreview doc={tab().doc} />
+              </Show>
             )}
           </Show>
         </section>

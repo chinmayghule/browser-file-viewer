@@ -37,6 +37,9 @@ new one reaches parity, then delete it.
 - [ ] P4 LSP: Go process manager (lazy spawn per file type, JSON-RPC stdio <-> WebSocket,
       idle kill) + frontend LSP client; diagnostics, hover, completion. Push per language.
 - [ ] P5 Markdown + mermaid: port the rendered preview, block chrome, lazy mermaid.
+      (Preview with sanitized HTML, tables, code fences and lazy mermaid plus the
+      raw/preview toggle done; block chrome - sticky scrollbars, fullscreen,
+      zoom/pan, copy - still to port.)
 - [ ] P6 Comfort + polish: themes, app/per-file zoom, font settings, sidebar layout,
       session restoration; cross-browser verification; RAM/CPU measurement against the
       budget (server < 50MB idle, near-zero CPU; frontend 45-100MB).

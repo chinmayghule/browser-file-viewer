@@ -231,3 +231,75 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.mode-toggle {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+.mode-toggle:hover {
+  color: var(--text);
+}
+
+.md-preview {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 24px;
+  line-height: 1.6;
+  max-width: 960px;
+}
+
+.md-preview h1,
+.md-preview h2,
+.md-preview h3 {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+}
+
+.md-preview a {
+  color: var(--accent);
+}
+
+.md-preview pre {
+  background: #16191d;
+  padding: 10px;
+  border-radius: 6px;
+  overflow: auto;
+}
+
+.md-preview code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.md-preview table {
+  border-collapse: collapse;
+}
+
+.md-preview th,
+.md-preview td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+
+.md-preview blockquote {
+  border-left: 3px solid var(--border);
+  margin-left: 0;
+  padding-left: 12px;
+  color: var(--muted);
+}
+
+.mermaid-holder {
+  margin: 8px 0;
+}
+
+.mermaid-error {
+  color: #e57373;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+}

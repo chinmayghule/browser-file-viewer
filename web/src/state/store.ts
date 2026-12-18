@@ -7,6 +7,7 @@ export type Tab = {
   path: string
   doc: string
   saved: string
+  mode: 'edit' | 'preview'
   /** Set when the file changed on disk while the tab is dirty. */
   changedOnDisk: boolean
 }
@@ -43,6 +44,9 @@ export const store = state
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
+
+/** Markdown files open rendered by default. */
+export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
 
 // Solid 2 stores update as drafts: mutate inside the callback, return nothing.
 const update = (patch: Partial<State>) =>
@@ -94,7 +98,7 @@ export const actions = {
     try {
       const doc = await api.read(path)
       setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, changedOnDisk: false })
+        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false })
         s.active = path
       })
     } catch (err) {
@@ -120,6 +124,11 @@ export const actions = {
 
   setDoc(path: string, doc: string): void {
     patchTab(path, { doc })
+  },
+
+  toggleMode(path: string): void {
+    const tab = tabOf(path)
+    if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
   },
 
   async save(path: string): Promise<void> {

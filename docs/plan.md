@@ -31,7 +31,7 @@ verification. History stays at the bottom, one line per shipped pass.
 - [ ] 13 Rename files and folders in the sidebar. (Folder rename confirmed in Chrome;
       real on-disk rename still to test with item 5 on `/projects/ecom-v0`.)
 - [x] 14 Sidebar left/right and draggable width (clamped, persisted).
-- [ ] 15 Hardcoded-value audit: move colors, sizes and limits to tokens/constants.
+- [x] 15 Hardcoded-value audit: move colors, sizes and limits to tokens/constants.
 
 ## Verification gates
 

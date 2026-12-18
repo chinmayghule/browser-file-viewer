@@ -13,11 +13,15 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/chinmayghule/browser-file-viewer/server/internal/assets"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
 )
 
 // TokenHeader is the header the web app uses to authenticate.
 const TokenHeader = "X-BFV-Token"
+
+// TokenCookie carries the token for subresource requests.
+const TokenCookie = "bfv_token"
 
 // NewToken returns a random per-session token (32 bytes, URL-safe base64).
 func NewToken() string {
@@ -41,6 +45,7 @@ func New(root *fsops.Root, token string) *Server {
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	s.mux.Handle("/", assets.Handler())
 	return s
 }
 
@@ -62,6 +67,17 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		// A valid ?token= also plants a cookie so that subresource requests
+		// (<script>, stylesheets) authenticate without headers.
+		if _, err := r.Cookie(TokenCookie); err != nil && r.URL.Query().Get("token") != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     TokenCookie,
+				Value:    s.token,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -72,7 +88,7 @@ func (s *Server) authorized(r *http.Request) bool {
 		got = r.URL.Query().Get("token")
 	}
 	if got == "" {
-		if c, err := r.Cookie("bfv_token"); err == nil {
+		if c, err := r.Cookie(TokenCookie); err == nil {
 			got = c.Value
 		}
 	}

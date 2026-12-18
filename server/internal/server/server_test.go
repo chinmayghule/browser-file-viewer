@@ -62,7 +62,7 @@ func TestAuthRequired(t *testing.T) {
 		t.Fatalf("query token = %d, want 200", w.Code)
 	}
 	if w := do(t, h, "GET", "/api/tree", "", func(r *http.Request) {
-		r.AddCookie(&http.Cookie{Name: "bfv_token", Value: "secret-token"})
+		r.AddCookie(&http.Cookie{Name: TokenCookie, Value: "secret-token"})
 	}); w.Code != http.StatusOK {
 		t.Fatalf("cookie token = %d, want 200", w.Code)
 	}

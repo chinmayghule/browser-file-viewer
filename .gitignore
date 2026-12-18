@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Go server build output
+/bfv
+server/internal/assets/dist/*
+!server/internal/assets/dist/.gitkeep

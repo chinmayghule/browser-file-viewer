@@ -22,8 +22,8 @@ new one reaches parity, then delete it.
 - [ ] P1 Server core: bind 127.0.0.1, per-session token (URL query/header), Origin check
       on WS; embedded frontend; FS API - lazy one-level listing, streaming read, atomic
       save (temp + rename), path-traversal guard, size caps. Go tests. One push per
-      endpoint group. (Auth, loopback guard, tree/read/save endpoints with tests done;
-      embedded frontend and WS pending.)
+      endpoint group. (Auth, loopback guard, tree/read/save endpoints, embedded frontend
+      with SPA fallback and token cookie done; WS + Origin check pending.)
 - [ ] P2 Web shell: layout (sidebar tree, tab strip, editor pane, status bar); virtualized
       tree fed by the server; tabs; one CodeMirror EditorView with swapped EditorState per
       tab; dynamic language loading; Ctrl+S save. Push: `feat(web): editor shell`.

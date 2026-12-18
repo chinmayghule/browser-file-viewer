@@ -68,6 +68,26 @@ func TestAuthRequired(t *testing.T) {
 	}
 }
 
+func TestQueryTokenRefreshesStaleCookie(t *testing.T) {
+	s, _ := newTestServer(t)
+	h := s.Handler()
+	w := do(t, h, "GET", "/api/tree?token=secret-token", "", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: TokenCookie, Value: "stale-from-an-old-run"})
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d, want 200", w.Code)
+	}
+	found := false
+	for _, c := range w.Result().Cookies() {
+		if c.Name == TokenCookie && c.Value == "secret-token" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("stale cookie was not refreshed")
+	}
+}
+
 func TestRejectsNonLoopbackHost(t *testing.T) {
 	s, _ := newTestServer(t)
 	w := do(t, s.Handler(), "GET", "/api/tree", "", func(r *http.Request) {

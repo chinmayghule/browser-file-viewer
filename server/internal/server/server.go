@@ -73,15 +73,18 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			return
 		}
 		// A valid ?token= also plants a cookie so that subresource requests
-		// (<script>, stylesheets) authenticate without headers.
-		if _, err := r.Cookie(TokenCookie); err != nil && r.URL.Query().Get("token") != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name:     TokenCookie,
-				Value:    s.token,
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteStrictMode,
-			})
+		// (<script>, stylesheets) authenticate without headers. The token
+		// changes per server run, so refresh a stale cookie too.
+		if tok := r.URL.Query().Get("token"); tok != "" {
+			if c, err := r.Cookie(TokenCookie); err != nil || c.Value != s.token {
+				http.SetCookie(w, &http.Cookie{
+					Name:     TokenCookie,
+					Value:    s.token,
+					Path:     "/",
+					HttpOnly: true,
+					SameSite: http.SameSiteStrictMode,
+				})
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

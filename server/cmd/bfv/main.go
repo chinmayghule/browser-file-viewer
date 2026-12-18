@@ -59,10 +59,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer watcher.Close()
 
 	httpSrv := &http.Server{Handler: srv.Handler()}
-	log.Fatal(httpSrv.Serve(ln))
+	err = httpSrv.Serve(ln)
+	watcher.Close()
+	srv.Close()
+	log.Fatal(err)
 }
 
 func openBrowser(url string) {

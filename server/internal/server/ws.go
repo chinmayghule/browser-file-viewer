@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -58,6 +59,44 @@ func (h *Hub) Clients() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.conns)
+}
+
+// handleLSPWS bridges a language server (shared per language) to one client:
+// WebSocket JSON-RPC in, framed JSON-RPC to the server's stdin, and back.
+func (s *Server) handleLSPWS(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return // Accept has written the response
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(maxWSMessage)
+	ctx := r.Context()
+
+	proc, err := s.lsp.Get(r.URL.Query().Get("lang"))
+	if err != nil {
+		wctx, cancel := context.WithTimeout(ctx, writeTimeout)
+		_ = c.Write(wctx, websocket.MessageText, []byte(fmt.Sprintf(`{"error":%q}`, err.Error())))
+		cancel()
+		_ = c.Close(websocket.StatusUnsupportedData, err.Error())
+		return
+	}
+
+	unsub := proc.Subscribe(func(msg []byte) {
+		wctx, cancel := context.WithTimeout(ctx, writeTimeout)
+		defer cancel()
+		_ = c.Write(wctx, websocket.MessageText, msg)
+	})
+	defer unsub()
+
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		if err := proc.Send(data); err != nil {
+			return
+		}
+	}
 }
 
 // handleWS upgrades to a WebSocket. The token and loopback host were already

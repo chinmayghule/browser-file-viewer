@@ -11,6 +11,27 @@ import (
 	"github.com/coder/websocket"
 )
 
+func TestLSPWebSocketReportsUnsupportedLanguage(t *testing.T) {
+	s, _ := newTestServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/lsp?lang=nope&token=secret-token"
+	c, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, data, err := c.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "unsupported language") {
+		t.Fatalf("got %q", data)
+	}
+}
+
 func TestWebSocketAuthAndOrigin(t *testing.T) {
 	s, _ := newTestServer(t)
 	ts := httptest.NewServer(s.Handler())

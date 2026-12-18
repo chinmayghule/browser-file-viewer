@@ -12,9 +12,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/assets"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
+	"github.com/chinmayghule/browser-file-viewer/server/internal/lsp"
 )
 
 // TokenHeader is the header the web app uses to authenticate.
@@ -38,22 +40,34 @@ type Server struct {
 	token string
 	mux   *http.ServeMux
 	hub   *Hub
+	lsp   *lsp.Manager
 }
 
 // New builds the API for root, authenticated by token.
 func New(root *fsops.Root, token string) *Server {
-	s := &Server{root: root, token: token, mux: http.NewServeMux(), hub: NewHub()}
+	s := &Server{
+		root:  root,
+		token: token,
+		mux:   http.NewServeMux(),
+		hub:   NewHub(),
+		lsp:   lsp.NewManager(root.Path()),
+	}
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
+	s.mux.HandleFunc("GET /api/info", s.handleInfo)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
+	s.mux.HandleFunc("GET /ws/lsp", s.handleLSPWS)
 	s.mux.Handle("/", assets.Handler())
 	return s
 }
 
 // Hub returns the WebSocket fan-out hub (watcher and LSP feed it).
 func (s *Server) Hub() *Hub { return s.hub }
+
+// Close stops background processes owned by the server.
+func (s *Server) Close() { s.lsp.Close() }
 
 // Handler returns the secured HTTP handler.
 func (s *Server) Handler() http.Handler {
@@ -115,6 +129,12 @@ func IsLoopbackHost(host string) bool {
 		return true
 	}
 	return false
+}
+
+// handleInfo reports the project root so clients can build file URIs.
+func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
+	root := s.root.Path()
+	writeJSON(w, http.StatusOK, map[string]string{"root": root, "name": filepath.Base(root)})
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {

@@ -9,7 +9,6 @@ import { Viewer } from './components/viewer/Viewer';
 import { useTheme } from './hooks/useTheme';
 import { supportsDirectoryPicker } from './lib/fs';
 import { effectiveFontSize, useViewerStore } from './state/store';
-import './App.css';
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -20,12 +19,24 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function EmptyState() {
   return (
-    <div className="empty-state">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
       <FileSearch size={40} aria-hidden="true" />
-      <h2>No file open</h2>
-      <p>Open a folder, then pick a file from the sidebar.</p>
-      <p className="empty-hints">
-        <kbd>Ctrl</kbd>+<kbd>B</kbd> sidebar <kbd>Ctrl</kbd>+<kbd>,</kbd>{' '}
+      <h2 className="mt-2 text-lg font-semibold text-foreground">No file open</h2>
+      <p className="text-[13px]">Open a folder, then pick a file from the sidebar.</p>
+      <p className="mt-3 flex flex-wrap items-center justify-center gap-1 text-xs">
+        <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+          Ctrl
+        </kbd>
+        +<kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+          B
+        </kbd>{' '}
+        sidebar
+        <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+          Ctrl
+        </kbd>
+        +<kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+          ,
+        </kbd>{' '}
         settings
       </p>
     </div>
@@ -117,7 +128,7 @@ export function App() {
 
   return (
     <div
-      className="app"
+      className="app flex overflow-hidden bg-background text-foreground"
       style={
         {
           '--app-zoom': settings.appZoom,
@@ -128,9 +139,9 @@ export function App() {
       {sidebarOpen && (
         <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
       )}
-      <main className="main">
+      <main className="flex min-w-0 flex-1 flex-col">
         <Tabs />
-        <section className="viewer-region">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {activeTab ? (
             <Viewer
               path={activeTab.path}
@@ -140,9 +151,6 @@ export function App() {
               fontSize={fontSize}
               wordWrap={settings.wordWrap}
               onToggleMode={() => toggleMode(activeTab.path)}
-              onFontSizeDelta={(delta) =>
-                bumpFileFontSize(activeTab.path, delta)
-              }
             />
           ) : (
             <EmptyState />

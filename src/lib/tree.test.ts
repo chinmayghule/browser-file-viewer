@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, filterTree } from './tree';
+import { buildTree, filterTree, insertChildren, renameTreeNode } from './tree';
 import type { FileNode, ProjectFile } from './types';
 
 function file(path: string): ProjectFile {
@@ -88,5 +88,67 @@ describe('filterTree', () => {
     const before = JSON.stringify(root);
     filterTree(root, 'button');
     expect(JSON.stringify(root)).toBe(before);
+  });
+});
+
+describe('insertChildren', () => {
+  it('merges newly listed entries at a directory and keeps sort order', () => {
+    const root = buildTree('demo', [file('a.txt')]);
+
+    const next = insertChildren(root, '', [
+      { name: 'src', path: 'src', kind: 'directory', children: [] },
+      { name: 'b.txt', path: 'b.txt', kind: 'file' },
+    ]);
+
+    expect(childNames(next)).toEqual(['src', 'a.txt', 'b.txt']);
+    expect(next).not.toBe(root);
+    expect(childNames(root)).toEqual(['a.txt']);
+  });
+
+  it('does not duplicate nodes that already exist', () => {
+    const root = buildTree('demo', [file('a.txt')]);
+
+    const next = insertChildren(root, '', [
+      { name: 'a.txt', path: 'a.txt', kind: 'file' },
+    ]);
+
+    expect(childNames(next)).toEqual(['a.txt']);
+  });
+
+  it('descends into nested directories', () => {
+    const root = buildTree('demo', [file('src/app.ts')]);
+
+    const next = insertChildren(root, 'src', [
+      { name: 'lib', path: 'src/lib', kind: 'directory', children: [] },
+    ]);
+
+    expect(childNames(next.children![0]!)).toEqual(['lib', 'app.ts']);
+  });
+
+  it('returns the same root for an unknown directory', () => {
+    const root = buildTree('demo', [file('a.txt')]);
+
+    expect(
+      insertChildren(root, 'missing', [
+        { name: 'x', path: 'missing/x', kind: 'file' },
+      ]),
+    ).toBe(root);
+  });
+});
+
+describe('renameTreeNode', () => {
+  it('renames a file node and re-sorts its siblings', () => {
+    const root = buildTree('demo', [file('a.txt'), file('b.txt')]);
+
+    const next = renameTreeNode(root, 'a.txt', 'z.txt', 'z.txt');
+
+    expect(childNames(next)).toEqual(['b.txt', 'z.txt']);
+    expect(childNames(root)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('leaves the tree unchanged for a missing path', () => {
+    const root = buildTree('demo', [file('a.txt')]);
+
+    expect(renameTreeNode(root, 'missing', 'x', 'x')).toBe(root);
   });
 });

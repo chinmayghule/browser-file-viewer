@@ -153,3 +153,67 @@ describe('viewer store', () => {
     expect(useViewerStore.getState().sidebarOpen).toBe(false);
   });
 });
+
+describe('lazy handle projects', () => {
+  beforeEach(resetStore);
+
+  it('lists directories on demand and caches them', async () => {
+    const calls: string[] = [];
+    const nested = {
+      kind: 'directory',
+      name: 'src',
+      async *entries() {
+        calls.push('src');
+        yield ['main.ts', { kind: 'file', name: 'main.ts' }];
+      },
+      async getDirectoryHandle() {
+        throw new Error('no deeper directory');
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const root = {
+      kind: 'directory',
+      name: 'demo',
+      async *entries() {
+        calls.push('');
+        yield ['readme.md', { kind: 'file', name: 'readme.md' }];
+        yield ['src', nested];
+      },
+      async getDirectoryHandle(name: string) {
+        if (name === 'src') return nested;
+        throw new Error(`missing directory: ${name}`);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      value: async () => root,
+      configurable: true,
+    });
+
+    try {
+      await useViewerStore.getState().openProject();
+
+      expect(calls).toEqual(['']);
+      expect(
+        useViewerStore.getState().tree?.children?.map((node) => node.name),
+      ).toEqual(['src', 'readme.md']);
+      expect(useViewerStore.getState().project?.files.has('readme.md')).toBe(
+        true,
+      );
+      expect(useViewerStore.getState().project?.files.has('src/main.ts')).toBe(
+        false,
+      );
+
+      await useViewerStore.getState().loadDirectory('src');
+
+      expect(calls).toEqual(['', 'src']);
+      expect(useViewerStore.getState().project?.files.has('src/main.ts')).toBe(
+        true,
+      );
+
+      await useViewerStore.getState().loadDirectory('src');
+      expect(calls).toEqual(['', 'src']);
+    } finally {
+      Reflect.deleteProperty(window, 'showDirectoryPicker');
+    }
+  });
+});

@@ -28,6 +28,8 @@ export interface ProjectSource {
   mode: ProjectMode;
   root: FileSystemDirectoryHandle | null;
   files: Map<string, ProjectFile>;
+  /** Handle mode: directory paths already listed from disk (lazy loading). */
+  loadedDirectories?: Set<string>;
 }
 
 /** An open file tab. */
@@ -55,5 +57,4 @@ export interface ViewerProps {
   fontSize: number;
   wordWrap: boolean;
   onToggleMode: () => void;
-  onFontSizeDelta?: (delta: number) => void;
 }

@@ -7,11 +7,12 @@ backend and makes no network calls.
 ## Features
 
 - Open a project directory (File System Access API on Chromium, folder input elsewhere).
-- File tree with collapsible directories, file search, and tabs.
+- File tree with collapsible directories, file search, and tabs. Directories are read
+  lazily, so large projects open instantly.
 - Markdown preview by default, with a toggle to the raw source.
 - Syntax highlighting, line numbers, word count, and word wrap.
 - Light, dark, and system themes.
-- App zoom and per-file font size, remembered per file.
+- App zoom (`Ctrl` `+` / `-` / `0`) and per-file font size, remembered per file.
 - Settings for font family, font size, word wrap, and zoom.
 - Rename files on Chromium (other browsers are read-only).
 
@@ -31,13 +32,16 @@ Requires Node 22+ and pnpm.
 ## Structure
 
 ```
-docs/          master files: intent, spec, plan
-src/lib/       pure logic (fs access, tree, markdown, highlighting, stats)
-src/state/     zustand store (persisted settings and per-file font sizes)
+docs/           master files: intent, spec, plan
+src/lib/        pure logic (fs access, tree, markdown, highlighting, stats)
+src/state/      zustand store (persisted settings and per-file font sizes)
 src/components/ UI: sidebar, tabs, viewer, status bar, settings
+src/components/ui/ shadcn components on Base UI
 ```
 
-`AGENTS.md` holds the short version for coding agents.
+Stack: React 19 + TypeScript + Vite, Tailwind CSS v4, shadcn/ui with Base UI
+primitives, ui-sdk for tree behavior. `AGENTS.md` holds the short version for coding
+agents.
 
 ## Browser support
 

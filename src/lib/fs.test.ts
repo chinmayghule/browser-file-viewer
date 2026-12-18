@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_FILE_SIZE,
+  listDirectory,
   openProjectFromFiles,
   openProjectWithPicker,
   readFileText,
@@ -38,6 +39,14 @@ function mockDirectoryHandle(
     async *entries() {
       if (options.fail) throw new Error(`Cannot read ${name}`);
       for (const entry of entries) yield entry;
+    },
+    async getDirectoryHandle(childName: string) {
+      const found = entries.find(
+        ([entryName, handle]) =>
+          entryName === childName && handle.kind === 'directory',
+      );
+      if (!found) throw new Error(`No directory: ${childName}`);
+      return found[1] as FileSystemDirectoryHandle;
     },
   } as unknown as FileSystemDirectoryHandle;
 }
@@ -84,7 +93,7 @@ describe('openProjectWithPicker', () => {
     await expect(openProjectWithPicker()).resolves.toBeNull();
   });
 
-  it('walks the directory recursively and skips unreadable entries', async () => {
+  it('opens the picked directory without walking it', async () => {
     const getFile = vi.fn();
     const root = mockDirectoryHandle('demo', [
       ['readme.md', mockFileHandle('readme.md', getFile)],
@@ -92,15 +101,8 @@ describe('openProjectWithPicker', () => {
         'src',
         mockDirectoryHandle('src', [
           ['main.ts', mockFileHandle('main.ts')],
-          [
-            'nested',
-            mockDirectoryHandle('nested', [
-              ['deep.ts', mockFileHandle('deep.ts')],
-            ]),
-          ],
         ]),
       ],
-      ['broken', mockDirectoryHandle('broken', [], { fail: true })],
     ]);
     const picker = vi.fn(async () => root);
     Object.defineProperty(window, 'showDirectoryPicker', {
@@ -115,16 +117,48 @@ describe('openProjectWithPicker', () => {
     expect(project?.name).toBe('demo');
     expect(project?.mode).toBe('handle');
     expect(project?.root).toBe(root);
-    expect([...project!.files.keys()].sort()).toEqual([
-      'readme.md',
-      'src/main.ts',
-      'src/nested/deep.ts',
-    ]);
-    const entry = project!.files.get('src/main.ts');
-    expect(entry?.name).toBe('main.ts');
-    expect(entry?.size).toBeUndefined();
-    expect(entry?.lastModified).toBeUndefined();
+    expect(project?.files.size).toBe(0);
+    expect(project?.loadedDirectories?.size).toBe(0);
     expect(getFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('listDirectory', () => {
+  const root = mockDirectoryHandle('demo', [
+    ['readme.md', mockFileHandle('readme.md')],
+    [
+      'src',
+      mockDirectoryHandle('src', [['main.ts', mockFileHandle('main.ts')]]),
+    ],
+  ]);
+  const project: ProjectSource = {
+    name: 'demo',
+    mode: 'handle',
+    root,
+    files: new Map(),
+  };
+
+  it('lists one level without recursing', async () => {
+    const listing = await listDirectory(project, '');
+
+    expect(listing.files.map((file) => file.path)).toEqual(['readme.md']);
+    expect(listing.directories).toEqual([{ name: 'src', path: 'src' }]);
+    expect(listing.files[0]?.handle).toBeDefined();
+  });
+
+  it('resolves nested directory paths', async () => {
+    const listing = await listDirectory(project, 'src');
+
+    expect(listing.files.map((file) => file.path)).toEqual(['src/main.ts']);
+    expect(listing.directories).toEqual([]);
+  });
+
+  it('rejects projects without a directory handle', async () => {
+    const snapshot = openProjectFromFiles([]);
+
+    await expect(listDirectory(snapshot, '')).rejects.toThrow(
+      'Listing directories requires a directory handle.',
+    );
   });
 });
 

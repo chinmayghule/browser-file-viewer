@@ -19,6 +19,30 @@
 5. **Verification** - lint, typecheck, test, build, browser smoke via dev server.
 6. **Delivery** - README, CI workflow, AGENTS.md, commit on feature branch, PR to dev.
 
+## Status
+
+- v1 shipped to `dev` (PR #1, squash `3ee3249`). `main` untouched.
+- Current workstream: **UI quality pass** (below).
+
+## Active workstream: UI quality pass
+
+Owner feedback: the UI was never checked in a browser, the settings dialog was broken,
+large projects freeze, zoom UX is wrong, and components lack visual separation.
+
+- [x] Verify in a real browser with the `browse` extension (Chrome).
+- [x] Root cause: `theme.css` was never imported, so every `var(--color-*)` was empty and
+      the dialog had no surface. Fixed by loading the stylesheet.
+- [x] Adopt Tailwind v4 + shadcn/ui on Base UI (`components.json`, `src/components/ui/`).
+- [x] Zoom UX: remove the A-/A+ buttons; `Ctrl +/-/0` with a percentage in the status bar.
+- [x] Use ui-sdk for the file tree behavior (roving focus, tree collection, virtualized
+      rows) instead of hand-rolled state.
+- [x] Lazy directory loading for handle mode: only read a directory when it is expanded
+      (today the whole project is walked up front, which freezes on large repos).
+- [x] Visual hierarchy pass: sidebar, tabs, toolbar, gutter and status bar must separate
+      by surface and border, not just spacing.
+- [x] Update tests for the new primitives; re-verify in the browser; CI green.
+- [x] Commit and push the pass to `dev`.
+
 ## Contracts
 
 ### fs.ts (A)
@@ -80,12 +104,12 @@ toggle for markdown) and picks MarkdownPreview or CodeView.
 See `src/state/store.ts`. Components read via `useViewerStore` selectors and call
 actions. Persisted fields: `settings`, `fileFontSizes`.
 
-### CSS tokens (defined in `src/styles/theme.css`, used by every component)
+### CSS tokens (Tailwind v4 theme in `src/index.css`)
 
-`--color-bg`, `--color-surface`, `--color-surface-2`, `--color-text`,
-`--color-muted`, `--color-border`, `--color-accent`, `--color-accent-text`,
-`--color-danger`, `--font-ui`, `--font-mono`, `--radius-sm`, `--radius-md`,
-`--shadow-md`.
+shadcn semantic tokens drive the UI: `--background`, `--foreground`, `--card`,
+`--popover`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`,
+`--border`, `--input`, `--ring`, plus `--sidebar*`. Components use Tailwind utilities,
+never ad-hoc palettes. Code highlighting variables live at the bottom of the file.
 
 ## Ownership rules
 
@@ -101,6 +125,9 @@ actions. Persisted fields: `settings`, `fileFontSizes`.
 - 2026-12-18: Static SPA only, no app server. File access through browser APIs
   (`ProjectSource` stays extensible for a future optional server mode). `file://` is not
   a target: ES modules need a real origin. Vite is only a dev/preview server.
+- 2026-12-18: UI stack is Tailwind v4 + shadcn/ui with Base UI primitives; ui-sdk covers
+  custom behaviors (file tree). "Lean" applies to the shipped product (no backend, small
+  bundle, fast), not to refusing proven tooling.
 
 ## Acceptance gates
 

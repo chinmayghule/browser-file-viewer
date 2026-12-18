@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
+  listDirectory,
   openProjectFromFiles,
   openProjectWithPicker,
   readFileText,
   renameProjectFile,
 } from '../lib/fs';
 import { isMarkdownPath } from '../lib/highlight';
-import { buildTree } from '../lib/tree';
+import { buildTree, insertChildren, renameTreeNode } from '../lib/tree';
 import type {
   FileNode,
   OpenTab,
@@ -59,6 +60,7 @@ interface ViewerState {
 
   openProject: () => Promise<void>;
   openProjectSnapshot: (files: FileList | File[]) => void;
+  loadDirectory: (path: string) => Promise<void>;
   openFile: (path: string) => Promise<void>;
   closeTab: (path: string) => void;
   setActive: (path: string) => void;
@@ -78,6 +80,24 @@ function projectState(project: ProjectSource) {
   return {
     project,
     tree: buildTree(project.name, project.files.values()),
+    tabs: [] as OpenTab[],
+    activePath: null,
+    contents: {} as Record<string, string>,
+    loading: false,
+    error: null,
+  };
+}
+
+/** Initial state for handle mode: the tree is filled lazily, directory by directory. */
+function handleProjectState(project: ProjectSource) {
+  return {
+    project,
+    tree: {
+      name: project.name,
+      path: '',
+      kind: 'directory' as const,
+      children: [],
+    },
     tabs: [] as OpenTab[],
     activePath: null,
     contents: {} as Record<string, string>,
@@ -108,7 +128,51 @@ export const useViewerStore = create<ViewerState>()(
             set({ loading: false });
             return;
           }
-          set(projectState(project));
+          set(handleProjectState(project));
+          await get().loadDirectory('');
+        } catch (error) {
+          set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
+      loadDirectory: async (path) => {
+        const { project } = get();
+        if (!project || project.mode !== 'handle' || !project.root) return;
+        if (project.loadedDirectories?.has(path)) return;
+
+        try {
+          set({ loading: true, error: null });
+          const listing = await listDirectory(project, path);
+          // A different project may have been opened while listing.
+          if (get().project !== project) return;
+
+          const files = new Map(project.files);
+          for (const file of listing.files) files.set(file.path, file);
+
+          const loadedDirectories = new Set(project.loadedDirectories ?? []);
+          loadedDirectories.add(path);
+
+          const children: FileNode[] = [
+            ...listing.directories.map((directory) => ({
+              name: directory.name,
+              path: directory.path,
+              kind: 'directory' as const,
+              children: [],
+            })),
+            ...listing.files.map((file) => ({
+              name: file.name,
+              path: file.path,
+              kind: 'file' as const,
+            })),
+          ];
+
+          set((state) => ({
+            project: { ...project, files, loadedDirectories },
+            tree: state.tree
+              ? insertChildren(state.tree, path, children)
+              : state.tree,
+            loading: false,
+          }));
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }
@@ -204,8 +268,11 @@ export const useViewerStore = create<ViewerState>()(
             nextContents[newPath] = nextContents[path];
             delete nextContents[path];
           }
-          set({
-            ...projectState(next),
+          set((state) => ({
+            project: next,
+            tree: state.tree
+              ? renameTreeNode(state.tree, path, newPath, trimmed)
+              : state.tree,
             tabs: tabs.map((tab) =>
               tab.path === path
                 ? { ...tab, path: newPath, name: trimmed }
@@ -214,7 +281,8 @@ export const useViewerStore = create<ViewerState>()(
             contents: nextContents,
             fileFontSizes: nextFontSizes,
             activePath: activePath === path ? newPath : activePath,
-          });
+            loading: false,
+          }));
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }

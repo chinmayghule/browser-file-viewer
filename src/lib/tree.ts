@@ -79,3 +79,64 @@ export function filterTree(root: FileNode, query: string): FileNode | null {
   if (!needle) return root;
   return filterNode(root, needle);
 }
+
+function mergeChildren(node: FileNode, children: FileNode[]): FileNode {
+  const byPath = new Map(
+    (node.children ?? []).map((child) => [child.path, child]),
+  );
+  for (const child of children) {
+    if (!byPath.has(child.path)) byPath.set(child.path, child);
+  }
+  return {
+    ...node,
+    children: [...byPath.values()].sort(compareNodes),
+  };
+}
+
+/**
+ * Merge freshly listed entries into the tree at `directoryPath`, immutably.
+ * Returns the same root when nothing changed.
+ */
+export function insertChildren(
+  root: FileNode,
+  directoryPath: string,
+  children: FileNode[],
+): FileNode {
+  if (root.path === directoryPath) return mergeChildren(root, children);
+  if (!root.children) return root;
+
+  let changed = false;
+  const next = root.children.map((child) => {
+    if (
+      child.path === directoryPath ||
+      directoryPath.startsWith(`${child.path}/`)
+    ) {
+      const updated = insertChildren(child, directoryPath, children);
+      if (updated !== child) changed = true;
+      return updated;
+    }
+    return child;
+  });
+
+  return changed ? { ...root, children: next } : root;
+}
+
+/** Rename a file node in the tree, keeping siblings sorted. Immutable. */
+export function renameTreeNode(
+  root: FileNode,
+  oldPath: string,
+  newPath: string,
+  newName: string,
+): FileNode {
+  if (root.path === oldPath) return { ...root, name: newName, path: newPath };
+  if (!root.children) return root;
+
+  let changed = false;
+  const children = root.children.map((child) => {
+    const updated = renameTreeNode(child, oldPath, newPath, newName);
+    if (updated !== child) changed = true;
+    return updated;
+  });
+
+  return changed ? { ...root, children: children.sort(compareNodes) } : root;
+}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { FolderOpen, Search, Settings, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { supportsDirectoryPicker } from '../../lib/fs';
 import { filterTree } from '../../lib/tree';
 import { useViewerStore } from '../../state/store';
 import { FileTree } from './FileTree';
-import './Sidebar.css';
 
 export interface SidebarProps {
   onOpenSettings: () => void;
@@ -60,23 +61,26 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   };
 
   return (
-    <aside className="sidebar" aria-label="Project explorer">
-      <header className="sidebar-header">
+    <aside
+      className="flex w-[260px] shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground"
+      aria-label="Project explorer"
+    >
+      <header className="flex h-9 items-center gap-1 border-b pr-1.5 pl-3">
         <span
-          className="sidebar-project"
+          className="min-w-0 flex-1 truncate text-xs font-semibold"
           title={project?.name ?? 'No project'}
         >
           {project?.name ?? 'No project'}
         </span>
-        <button
-          type="button"
-          className="sidebar-icon-button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           aria-label="Open folder"
           title="Open folder"
           onClick={handleOpenFolder}
         >
-          <FolderOpen size={14} aria-hidden="true" />
-        </button>
+          <FolderOpen />
+        </Button>
         <input
           ref={fileInputRef}
           type="file"
@@ -86,15 +90,15 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         />
       </header>
 
-      <div className="sidebar-search">
+      <div className="relative p-2">
         <Search
-          className="sidebar-search-icon"
-          size={12}
+          className="pointer-events-none absolute top-1/2 left-4 size-3 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
         />
-        <input
+        <Input
           ref={searchRef}
           type="text"
+          className="h-7 pr-7 pl-7 text-xs"
           aria-label="Search files"
           placeholder="Search files"
           value={query}
@@ -105,50 +109,50 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           }}
         />
         {query && (
-          <button
-            type="button"
-            className="sidebar-search-clear"
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="absolute top-1/2 right-3 -translate-y-1/2"
             aria-label="Clear search"
             onClick={() => setQuery('')}
           >
-            <X size={12} aria-hidden="true" />
-          </button>
+            <X />
+          </Button>
         )}
       </div>
 
       {error && (
-        <div className="sidebar-error" role="alert">
-          <span className="sidebar-error-text">{error}</span>
-          <button
-            type="button"
-            className="sidebar-icon-button"
+        <div
+          className="mx-2 mb-2 flex items-start gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+          role="alert"
+        >
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error}</span>
+          <Button
+            variant="ghost"
+            size="icon-xs"
             aria-label="Dismiss error"
             onClick={() => setError(null)}
           >
-            <X size={12} aria-hidden="true" />
-          </button>
+            <X />
+          </Button>
         </div>
       )}
 
-      <div className="sidebar-tree">
+      <div className="min-h-0 flex-1 overflow-auto">
         {filteredTree ? (
           <FileTree tree={filteredTree} />
         ) : (
-          <p className="sidebar-empty">
+          <p className="px-3 py-2 text-xs text-muted-foreground">
             {tree ? 'No matching files.' : 'Open a folder to browse files.'}
           </p>
         )}
       </div>
 
-      <footer className="sidebar-footer">
-        <button
-          type="button"
-          className="sidebar-button"
-          onClick={onOpenSettings}
-        >
-          <Settings size={14} aria-hidden="true" />
-          <span>Settings</span>
-        </button>
+      <footer className="flex h-9 items-center border-t px-1.5">
+        <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+          <Settings />
+          Settings
+        </Button>
       </footer>
     </aside>
   );

@@ -1,4 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
 import type { ThemeMode } from '../lib/types';
 import {
   APP_ZOOM_MAX,
@@ -8,7 +24,6 @@ import {
   FONT_SIZE_MIN,
   useViewerStore,
 } from '../state/store';
-import './SettingsPanel.css';
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemeMode; label: string }> = [
   { value: 'light', label: 'Light' },
@@ -27,134 +42,139 @@ export interface SettingsPanelProps {
   onClose: () => void;
 }
 
+function Field({
+  label,
+  value,
+  children,
+}: {
+  label: string;
+  value?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{label}</span>
+        {value && (
+          <span className="text-xs text-muted-foreground tabular-nums">{value}</span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const settings = useViewerStore((state) => state.settings);
   const updateSettings = useViewerStore((state) => state.updateSettings);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="settings-panel"
-      aria-labelledby="settings-title"
-      onClose={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <header className="settings-panel__header">
-        <h1 id="settings-title" className="settings-panel__title">
-          Settings
-        </h1>
-        <button
-          type="button"
-          className="settings-panel__close"
-          aria-label="Close settings"
-          onClick={onClose}
-        >
-          &times;
-        </button>
-      </header>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Settings</DialogTitle>
+        </DialogHeader>
 
-      <div className="settings-panel__body">
-        <fieldset className="settings-field settings-field--group">
-          <legend className="settings-field__label">Theme</legend>
-          <div className="settings-segmented">
-            {THEME_OPTIONS.map((option) => (
-              <label key={option.value} className="settings-segmented__option">
-                <input
-                  type="radio"
-                  name="theme"
-                  value={option.value}
-                  checked={settings.theme === option.value}
-                  onChange={() => updateSettings({ theme: option.value })}
-                />
-                <span>{option.label}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div className="grid gap-5 py-1">
+          <Field label="Theme">
+            <Select
+              value={settings.theme}
+              items={THEME_OPTIONS}
+              onValueChange={(value) => {
+                if (value) updateSettings({ theme: value as ThemeMode });
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Theme">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {THEME_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-        <label className="settings-field" htmlFor="settings-zoom">
-          <span className="settings-field__label">
-            App zoom <output>{Math.round(settings.appZoom * 100)}%</output>
-          </span>
-          <input
-            id="settings-zoom"
-            type="range"
-            min={APP_ZOOM_MIN * 100}
-            max={APP_ZOOM_MAX * 100}
-            step={5}
-            value={Math.round(settings.appZoom * 100)}
-            onChange={(event) =>
-              updateSettings({ appZoom: Number(event.target.value) / 100 })
-            }
-          />
-        </label>
-
-        <label className="settings-field" htmlFor="settings-font-size">
-          <span className="settings-field__label">
-            Font size <output>{settings.fontSize}px</output>
-          </span>
-          <input
-            id="settings-font-size"
-            type="range"
-            min={FONT_SIZE_MIN}
-            max={FONT_SIZE_MAX}
-            step={1}
-            value={settings.fontSize}
-            onChange={(event) =>
-              updateSettings({ fontSize: Number(event.target.value) })
-            }
-          />
-        </label>
-
-        <label className="settings-field" htmlFor="settings-font-family">
-          <span className="settings-field__label">Font family</span>
-          <select
-            id="settings-font-family"
-            value={settings.fontFamily}
-            onChange={(event) =>
-              updateSettings({ fontFamily: event.target.value })
-            }
+          <Field
+            label="App zoom"
+            value={`${Math.round(settings.appZoom * 100)}%`}
           >
-            {FONT_FAMILIES.map((font) => (
-              <option key={font.label} value={font.value}>
-                {font.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            <Slider
+              aria-label="App zoom"
+              value={Math.round(settings.appZoom * 100)}
+              min={APP_ZOOM_MIN * 100}
+              max={APP_ZOOM_MAX * 100}
+              step={5}
+              onValueChange={(value) => {
+                const zoom = Array.isArray(value) ? value[0] : value;
+                updateSettings({ appZoom: zoom / 100 });
+              }}
+            />
+          </Field>
 
-        <label className="settings-checkbox" htmlFor="settings-word-wrap">
-          <input
-            id="settings-word-wrap"
-            type="checkbox"
-            checked={settings.wordWrap}
-            onChange={(event) =>
-              updateSettings({ wordWrap: event.target.checked })
-            }
-          />
-          Word wrap
-        </label>
-      </div>
+          <Field label="Font size" value={`${settings.fontSize}px`}>
+            <Slider
+              aria-label="Font size"
+              value={settings.fontSize}
+              min={FONT_SIZE_MIN}
+              max={FONT_SIZE_MAX}
+              step={1}
+              onValueChange={(value) => {
+                const size = Array.isArray(value) ? value[0] : value;
+                updateSettings({ fontSize: size });
+              }}
+            />
+          </Field>
 
-      <footer className="settings-panel__footer">
-        <button
-          type="button"
-          className="settings-panel__reset"
-          onClick={() => updateSettings(DEFAULT_SETTINGS)}
-        >
-          Reset to defaults
-        </button>
-      </footer>
-    </dialog>
+          <Field label="Font family">
+            <Select
+              value={settings.fontFamily}
+              items={FONT_FAMILIES}
+              onValueChange={(value) => {
+                if (value) updateSettings({ fontFamily: value });
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Font family">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FONT_FAMILIES.map((font) => (
+                  <SelectItem key={font.label} value={font.value}>
+                    {font.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={settings.wordWrap}
+              onCheckedChange={(checked) =>
+                updateSettings({ wordWrap: checked })
+              }
+            />
+            Word wrap
+          </label>
+        </div>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => updateSettings(DEFAULT_SETTINGS)}
+          >
+            Reset to defaults
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

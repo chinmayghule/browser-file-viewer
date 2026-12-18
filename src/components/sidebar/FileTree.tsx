@@ -1,207 +1,178 @@
-import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ChevronDown,
   ChevronRight,
   FileText,
   Folder,
   FolderOpen,
   Pencil,
 } from 'lucide-react';
+import {
+  Tree,
+  TreeGroup,
+  TreeItem,
+  TreeItemIndicator,
+  TreeItemLabel,
+  type TreeItemData,
+} from '@ui-sdk/react/tree';
 import type { FileNode } from '../../lib/types';
 import { useViewerStore } from '../../state/store';
-import './FileTree.css';
 
 export interface FileTreeProps {
   tree: FileNode;
 }
 
-interface TreeItemProps {
-  node: FileNode;
-  depth: number;
-  expanded: ReadonlySet<string>;
-  onToggle: (path: string) => void;
-}
-
-function TreeItem({ node, depth, expanded, onToggle }: TreeItemProps) {
-  const activePath = useViewerStore((state) => state.activePath);
-  const openFile = useViewerStore((state) => state.openFile);
-  const renameFile = useViewerStore((state) => state.renameFile);
-  const canRename = useViewerStore((state) => state.project?.mode === 'handle');
-
-  const [renaming, setRenaming] = useState(false);
-  const [renameValue, setRenameValue] = useState(node.name);
-
-  const isDirectory = node.kind === 'directory';
-  const isExpanded = expanded.has(node.path);
-  const isActive = !isDirectory && activePath === node.path;
-  const hasChildren = isDirectory && (node.children?.length ?? 0) > 0;
-
-  const activate = () => {
-    if (renaming) return;
-    if (isDirectory) {
-      onToggle(node.path);
-    } else {
-      void openFile(node.path);
-    }
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      activate();
-    }
-  };
-
-  const startRename = () => {
-    setRenameValue(node.name);
-    setRenaming(true);
-  };
-
-  const cancelRename = () => {
-    setRenaming(false);
-    setRenameValue(node.name);
-  };
-
-  const commitRename = () => {
-    const value = renameValue.trim();
-    setRenaming(false);
-    if (value && value !== node.name) void renameFile(node.path, value);
-  };
-
-  return (
-    <div
-      role="treeitem"
-      aria-label={node.name}
-      aria-expanded={isDirectory ? isExpanded : undefined}
-      aria-selected={isDirectory ? undefined : isActive}
-      tabIndex={0}
-      className="file-tree-item"
-      onKeyDown={handleKeyDown}
-    >
-      <div
-        className={`file-tree-row${isActive ? ' is-active' : ''}`}
-        style={{ paddingLeft: 6 + depth * 12 }}
-        onClick={activate}
-      >
-        {isDirectory ? (
-          isExpanded ? (
-            <ChevronDown
-              className="file-tree-chevron"
-              size={14}
-              aria-hidden="true"
-            />
-          ) : (
-            <ChevronRight
-              className="file-tree-chevron"
-              size={14}
-              aria-hidden="true"
-            />
-          )
-        ) : (
-          <span className="file-tree-chevron-spacer" aria-hidden="true" />
-        )}
-
-        {isDirectory ? (
-          isExpanded ? (
-            <FolderOpen
-              className="file-tree-icon"
-              size={14}
-              aria-hidden="true"
-            />
-          ) : (
-            <Folder className="file-tree-icon" size={14} aria-hidden="true" />
-          )
-        ) : (
-          <FileText className="file-tree-icon" size={14} aria-hidden="true" />
-        )}
-
-        {renaming ? (
-          <input
-            className="file-tree-input"
-            aria-label={`Rename ${node.name}`}
-            value={renameValue}
-            autoFocus
-            onChange={(event) => setRenameValue(event.target.value)}
-            onClick={(event) => event.stopPropagation()}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={cancelRename}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === 'Enter') commitRename();
-              else if (event.key === 'Escape') cancelRename();
-            }}
-          />
-        ) : (
-          <span className="file-tree-name">{node.name}</span>
-        )}
-
-        {!isDirectory && canRename && !renaming && (
-          <button
-            type="button"
-            className="file-tree-rename"
-            aria-label={`Rename ${node.name}`}
-            title="Rename"
-            onClick={(event) => {
-              event.stopPropagation();
-              startRename();
-            }}
-          >
-            <Pencil size={12} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-
-      {hasChildren && isExpanded && (
-        <div role="group">
-          {node.children?.map((child) => (
-            <TreeItem
-              key={child.path}
-              node={child}
-              depth={depth + 1}
-              expanded={expanded}
-              onToggle={onToggle}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+function toItems(node: FileNode): TreeItemData[] {
+  return (node.children ?? []).map((child) =>
+    child.kind === 'directory'
+      ? { value: child.path, label: child.name, children: toItems(child) }
+      : { value: child.path, label: child.name },
   );
 }
 
+function collectDirectories(node: FileNode, into: Set<string>): void {
+  for (const child of node.children ?? []) {
+    if (child.kind !== 'directory') continue;
+    into.add(child.path);
+    collectDirectories(child, into);
+  }
+}
+
+function Items({ items }: { items: TreeItemData[] }) {
+  const canRename = useViewerStore((state) => state.project?.mode === 'handle');
+  const renameFile = useViewerStore((state) => state.renameFile);
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  return items.map((item) => {
+    const isDirectory = item.children !== undefined;
+    const renaming = renamingPath === item.value;
+
+    const cancelRename = () => {
+      setRenamingPath(null);
+      setRenameValue('');
+    };
+
+    const commitRename = () => {
+      const value = renameValue.trim();
+      setRenamingPath(null);
+      if (value && value !== item.label) void renameFile(item.value, value);
+    };
+
+    return (
+      <TreeItem key={item.value} value={item.value} label={item.label}>
+        <TreeItemLabel className="group flex h-6 cursor-pointer items-center gap-1.5 rounded-sm pr-1 pl-[calc((var(--tree-level,1)-1)*12px+6px)] select-none hover:bg-accent/60">
+          {(state) => (
+            <>
+              {isDirectory ? (
+                <TreeItemIndicator className="transition-transform data-expanded:rotate-90">
+                  <ChevronRight
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </TreeItemIndicator>
+              ) : (
+                <span className="w-3.5 shrink-0" aria-hidden="true" />
+              )}
+
+              {isDirectory ? (
+                state.expanded ? (
+                  <FolderOpen
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Folder
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )
+              ) : (
+                <FileText
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              )}
+
+              {renaming ? (
+                <input
+                  className="h-5 min-w-0 flex-1 rounded border bg-background px-1 text-xs outline-none focus-visible:border-ring"
+                  aria-label={`Rename ${item.label}`}
+                  value={renameValue}
+                  autoFocus
+                  onChange={(event) => setRenameValue(event.target.value)}
+                  onClick={(event) => event.stopPropagation()}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={cancelRename}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter') commitRename();
+                    else if (event.key === 'Escape') cancelRename();
+                  }}
+                />
+              ) : (
+                <span className="min-w-0 truncate">{item.label}</span>
+              )}
+
+              {!isDirectory && canRename && !renaming && (
+                <button
+                  type="button"
+                  className="ml-auto hidden size-5 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-border hover:text-foreground group-hover:grid focus-visible:grid focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  aria-label={`Rename ${item.label}`}
+                  title="Rename"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setRenameValue(item.label);
+                    setRenamingPath(item.value);
+                  }}
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                </button>
+              )}
+            </>
+          )}
+        </TreeItemLabel>
+        {isDirectory && (
+          <TreeGroup>
+            <Items items={item.children ?? []} />
+          </TreeGroup>
+        )}
+      </TreeItem>
+    );
+  });
+}
+
 export function FileTree({ tree }: FileTreeProps) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const items = useMemo(() => toItems(tree), [tree]);
+  const directories = useMemo(() => {
+    const into = new Set<string>();
+    collectDirectories(tree, into);
+    return into;
+  }, [tree]);
+  const activePath = useViewerStore((state) => state.activePath);
+  const openFile = useViewerStore((state) => state.openFile);
+  const loadDirectory = useViewerStore((state) => state.loadDirectory);
 
-  const toggle = (path: string) => {
-    setExpanded((previous) => {
-      const next = new Set(previous);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  };
-
-  const children = tree.children ?? [];
-  if (children.length === 0) {
-    return <p className="file-tree-empty">No files in this project.</p>;
+  if (items.length === 0) {
+    return (
+      <p className="px-3 py-2 text-xs text-muted-foreground">
+        No files in this project.
+      </p>
+    );
   }
 
   return (
-    <div
-      className="file-tree"
-      role="tree"
+    <Tree
       aria-label={tree.name || 'Project files'}
+      className="py-1 text-xs"
+      items={items}
+      mode="none"
+      current={activePath}
+      onAction={(value) => {
+        if (!directories.has(value)) void openFile(value);
+      }}
+      loadChildren={(value) => loadDirectory(value)}
     >
-      {children.map((child) => (
-        <TreeItem
-          key={child.path}
-          node={child}
-          depth={0}
-          expanded={expanded}
-          onToggle={toggle}
-        />
-      ))}
-    </div>
+      <Items items={items} />
+    </Tree>
   );
 }

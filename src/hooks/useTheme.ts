@@ -33,6 +33,7 @@ export function useTheme(theme: ThemeMode): 'light' | 'dark' {
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
 
   useEffect(() => {
+    document.documentElement.classList.toggle('dark', resolved === 'dark');
     document.documentElement.dataset.theme = resolved;
   }, [resolved]);
 

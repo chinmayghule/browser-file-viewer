@@ -70,18 +70,6 @@ describe('Viewer', () => {
     expect(screen.getByText('Binary file - preview not available.')).toBeInTheDocument();
   });
 
-  it('reports font size changes from the toolbar', async () => {
-    const user = userEvent.setup();
-    const onFontSizeDelta = vi.fn();
-    render(<Viewer {...props({ onFontSizeDelta })} />);
-
-    await user.click(screen.getByRole('button', { name: 'Increase font size' }));
-    await user.click(screen.getByRole('button', { name: 'Decrease font size' }));
-
-    expect(onFontSizeDelta).toHaveBeenNthCalledWith(1, 1);
-    expect(onFontSizeDelta).toHaveBeenNthCalledWith(2, -1);
-  });
-
   it('renders line numbers and applies word wrap in the code view', () => {
     const { container } = render(
       <Viewer

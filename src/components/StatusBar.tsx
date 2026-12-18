@@ -1,6 +1,5 @@
 import { getFileStats } from '../lib/fileStats';
 import { effectiveFontSize, useViewerStore } from '../state/store';
-import './StatusBar.css';
 
 export function StatusBar() {
   const activePath = useViewerStore((state) => state.activePath);
@@ -20,34 +19,42 @@ export function StatusBar() {
   const fileCount = project?.files.size ?? 0;
 
   return (
-    <footer className="status-bar">
+    <footer className="flex h-6 flex-none items-center gap-2.5 overflow-hidden border-t bg-muted/40 px-2 text-xs whitespace-nowrap text-muted-foreground">
       {activeTab && activePath ? (
         <>
-          <span className="status-path" title={activePath}>
+          <span
+            className="min-w-0 truncate font-mono text-foreground"
+            title={activePath}
+          >
             {activePath}
           </span>
-          <span className="status-spacer" />
-          <span className="status-item">Ln {stats.lines}</span>
-          <span className="status-item">{stats.words} words</span>
-          <span className="status-item">{stats.chars} chars</span>
-          <span className="status-item">
+          <span className="flex-1" />
+          <span className="flex-none">Ln {stats.lines}</span>
+          <span className="flex-none">{stats.words} words</span>
+          <span className="flex-none">{stats.chars} chars</span>
+          <span className="flex-none">
             {activeTab.mode === 'preview' ? 'Preview' : 'Code'}
           </span>
-          <span className="status-item">{fontSize}px</span>
+          <span className="flex-none">{fontSize}px</span>
         </>
       ) : (
         <>
-          <span className="status-item">No file open</span>
-          <span className="status-spacer" />
+          <span className="flex-none">No file open</span>
+          <span className="flex-1" />
           {project && (
-            <span className="status-item">
+            <span className="flex-none">
               {fileCount} file{fileCount === 1 ? '' : 's'}
             </span>
           )}
         </>
       )}
+      <span className="flex-none" title="App zoom (Ctrl +/-)">
+        {Math.round(settings.appZoom * 100)}%
+      </span>
       {project?.mode === 'snapshot' && (
-        <span className="status-readonly">Read-only</span>
+        <span className="flex-none rounded-sm bg-primary px-1.5 leading-[18px] text-primary-foreground">
+          Read-only
+        </span>
       )}
     </footer>
   );

@@ -60,7 +60,7 @@ describe('FileTree', () => {
     );
 
     screen.getByRole('treeitem', { name: 'src' }).focus();
-    await user.keyboard(' ');
+    await user.keyboard('{ArrowLeft}');
     expect(screen.queryByRole('treeitem', { name: 'app.ts' })).not.toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'src' })).toHaveAttribute(
       'aria-expanded',
@@ -79,8 +79,8 @@ describe('FileTree', () => {
 
     expect(useViewerStore.getState().activePath).toBe('readme.md');
     expect(screen.getByRole('treeitem', { name: 'readme.md' })).toHaveAttribute(
-      'aria-selected',
-      'true',
+      'aria-current',
+      'page',
     );
   });
 

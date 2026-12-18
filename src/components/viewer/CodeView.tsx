@@ -21,13 +21,19 @@ export function CodeView({ code, language, fontSize, wordWrap }: CodeViewProps) 
   const gutter = Array.from({ length: lines }, (_, index) => index + 1).join('\n');
   return (
     <div
-      className={`code-view${wordWrap ? ' code-view--wrap' : ''}`}
+      className={`code-view flex min-h-full items-start font-mono leading-relaxed${
+        wordWrap ? ' code-view--wrap' : ''
+      }`}
       style={{ fontSize }}
     >
-      <div className="code-view-gutter" aria-hidden="true">
+      <div className="code-view-gutter sticky left-0 shrink-0 border-r bg-muted/50 px-3 py-4 text-right whitespace-pre text-muted-foreground select-none">
         {gutter}
       </div>
-      <pre className="code-view-pre">
+      <pre
+        className={`min-w-0 flex-1 overflow-x-auto p-4 tab-2 ${
+          wordWrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre'
+        }`}
+      >
         <code
           className="hljs"
           // Highlight.js output is escaped; highlightCode falls back to escaped text.

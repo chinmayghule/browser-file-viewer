@@ -1,8 +1,8 @@
 import type { ViewerProps } from '../../lib/types';
 import { isBinaryPath, isMarkdownPath, languageForPath } from '../../lib/highlight';
+import { Button } from '@/components/ui/button';
 import { CodeView } from './CodeView';
 import { MarkdownPreview } from './MarkdownPreview';
-import './viewer.css';
 
 export function Viewer({
   path,
@@ -11,52 +11,37 @@ export function Viewer({
   fontSize,
   wordWrap,
   onToggleMode,
-  onFontSizeDelta,
 }: ViewerProps) {
   const markdown = isMarkdownPath(path);
   const binary = isBinaryPath(path);
   const showPreview = markdown && mode === 'preview';
 
   return (
-    <div className="viewer">
-      <header className="viewer-toolbar">
-        <span className="viewer-path" title={path}>
+    <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-10 flex items-center gap-3 border-b bg-card px-4 py-1.5">
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+          title={path}
+        >
           {path}
         </span>
         {markdown && (
-          <button
-            type="button"
-            className="viewer-mode-toggle"
+          <Button
+            variant={mode === 'preview' ? 'secondary' : 'outline'}
+            size="sm"
             aria-pressed={mode === 'preview'}
             onClick={onToggleMode}
           >
             Preview
-          </button>
-        )}
-        {onFontSizeDelta && (
-          <div className="viewer-font-controls">
-            <button
-              type="button"
-              className="viewer-font-button"
-              aria-label="Decrease font size"
-              onClick={() => onFontSizeDelta(-1)}
-            >
-              A-
-            </button>
-            <button
-              type="button"
-              className="viewer-font-button"
-              aria-label="Increase font size"
-              onClick={() => onFontSizeDelta(1)}
-            >
-              A+
-            </button>
-          </div>
+          </Button>
         )}
       </header>
-      <div className="viewer-content">
+      <div className="min-h-0 flex-1 overflow-auto">
         {binary ? (
-          <div className="viewer-binary" role="note">
+          <div
+            className="m-4 rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground"
+            role="note"
+          >
             Binary file - preview not available.
           </div>
         ) : showPreview ? (

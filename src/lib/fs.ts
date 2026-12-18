@@ -23,23 +23,20 @@ export const supportsDirectoryPicker =
   typeof (window as unknown as DirectoryPickerWindow).showDirectoryPicker ===
     'function';
 
-async function collectDirectory(
-  directory: FileSystemDirectoryHandle,
-  prefix: string,
-  files: Map<string, ProjectFile>,
-): Promise<void> {
-  for await (const [name, handle] of directory.entries()) {
-    const path = prefix ? `${prefix}/${name}` : name;
-    try {
-      if (handle.kind === 'directory') {
-        await collectDirectory(handle, path, files);
-      } else {
-        files.set(path, { path, name, handle });
-      }
-    } catch {
-      // Skip entries that cannot be read.
-    }
+async function resolveDirectory(
+  root: FileSystemDirectoryHandle,
+  path: string,
+): Promise<FileSystemDirectoryHandle> {
+  let directory = root;
+  for (const segment of path.split('/').filter(Boolean)) {
+    directory = await directory.getDirectoryHandle(segment);
   }
+  return directory;
+}
+
+export interface DirectoryListing {
+  files: ProjectFile[];
+  directories: Array<{ name: string; path: string }>;
 }
 
 export async function openProjectWithPicker(): Promise<ProjectSource | null> {
@@ -49,9 +46,42 @@ export async function openProjectWithPicker(): Promise<ProjectSource | null> {
       : (window as unknown as DirectoryPickerWindow);
   if (!picker?.showDirectoryPicker) return null;
   const root = await picker.showDirectoryPicker({ mode: 'read' });
-  const files = new Map<string, ProjectFile>();
-  await collectDirectory(root, '', files);
-  return { name: root.name, mode: 'handle', root, files };
+  // The directory is read lazily: listing happens per expanded folder.
+  return {
+    name: root.name,
+    mode: 'handle',
+    root,
+    files: new Map(),
+    loadedDirectories: new Set(),
+  };
+}
+
+/** List one directory level. Handle mode only; callers guard other modes. */
+export async function listDirectory(
+  project: ProjectSource,
+  path: string,
+): Promise<DirectoryListing> {
+  if (project.mode !== 'handle' || !project.root) {
+    throw new Error('Listing directories requires a directory handle.');
+  }
+  const directory = await resolveDirectory(project.root, path);
+  const files: ProjectFile[] = [];
+  const directories: DirectoryListing['directories'] = [];
+
+  for await (const [name, handle] of directory.entries()) {
+    const childPath = path ? `${path}/${name}` : name;
+    if (handle.kind === 'directory') {
+      directories.push({ name, path: childPath });
+    } else {
+      files.push({
+        path: childPath,
+        name,
+        handle: handle as FileSystemFileHandle,
+      });
+    }
+  }
+
+  return { files, directories };
 }
 
 export function openProjectFromFiles(files: FileList | File[]): ProjectSource {

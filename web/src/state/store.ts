@@ -18,9 +18,13 @@ type State = {
   active: string | null
   status: string
   searchResults: Match[]
+  rootPath: string
+  lspEnabled: boolean
 }
 
 const api = new Api(takeToken())
+
+export { api }
 
 const [state, setState] = createStore<State>({
   entries: {},
@@ -29,6 +33,8 @@ const [state, setState] = createStore<State>({
   active: null,
   status: '',
   searchResults: [],
+  rootPath: '',
+  lspEnabled: true,
 })
 
 let searchAbort: AbortController | undefined
@@ -51,6 +57,15 @@ const patchTab = (path: string, patch: Partial<Tab>) =>
   })
 
 export const actions = {
+  async loadInfo(): Promise<void> {
+    try {
+      const info = await api.info()
+      update({ rootPath: info.root })
+    } catch (err) {
+      update({ status: `info failed: ${(err as Error).message}` })
+    }
+  },
+
   async loadDir(path: string): Promise<void> {
     if (state.entries[path]) return
     try {

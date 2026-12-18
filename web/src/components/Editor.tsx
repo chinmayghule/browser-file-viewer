@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from 'solid-js'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { EditorState, type Extension } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -14,23 +14,24 @@ import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
+import { lspExtensionFor } from '../lib/lsp'
 
 type Props = {
   path: string
   doc: string
+  openTabs: string[]
   onChange: (path: string, doc: string) => void
   onSave: (path: string) => void
 }
 
 /**
  * One EditorView for the whole app; each tab keeps its own EditorState
- * (undo history, selection, scroll) in a map keyed by path.
+ * (undo history, selection, LSP plugin) in a map keyed by path.
  */
 export function Editor(props: Props) {
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
   const states = new Map<string, EditorState>()
-  const language = new Compartment()
   let shown = ''
   let seq = 0
 
@@ -40,8 +41,9 @@ export function Editor(props: Props) {
     '.cm-content': { minHeight: '100%' },
   })
 
-  const makeState = (path: string, doc: string): EditorState =>
-    EditorState.create({
+  const makeState = (path: string, doc: string, language: Extension, lsp: Extension): EditorState => {
+    const hasLSP = Array.isArray(lsp) ? lsp.length > 0 : true
+    return EditorState.create({
       doc,
       extensions: [
         lineNumbers(),
@@ -52,7 +54,9 @@ export function Editor(props: Props) {
         indentOnInput(),
         bracketMatching(),
         highlightSelectionMatches(),
-        autocompletion(),
+        // With LSP, its autocompletion override must win; a plain one would
+        // take precedence and discard the LSP completion source.
+        ...(hasLSP ? [] : [autocompletion()]),
         keymap.of([
           ...defaultKeymap,
           ...historyKeymap,
@@ -69,13 +73,15 @@ export function Editor(props: Props) {
             },
           },
         ]),
-        language.of([]),
+        language,
+        lsp,
         EditorView.updateListener.of((u) => {
           if (u.docChanged) props.onChange(path, u.state.doc.toString())
         }),
         theme,
       ],
     })
+  }
 
   const show = async (path: string, doc: string): Promise<void> => {
     if (!host) return
@@ -84,11 +90,18 @@ export function Editor(props: Props) {
     const my = ++seq
     if (shown && shown !== path) states.set(shown, current.state)
     shown = path
-    let state = states.get(path) ?? makeState(path, doc)
-    const desc = LanguageDescription.matchFilename(languages, path)
-    const lang: Extension = desc ? await desc.load() : []
-    if (my !== seq) return // a newer tab switch won the race
-    state = state.update({ effects: language.reconfigure(lang) }).state
+    for (const p of [...states.keys()]) {
+      if (!props.openTabs.includes(p)) states.delete(p)
+    }
+    let state = states.get(path)
+    if (!state) {
+      const desc = LanguageDescription.matchFilename(languages, path)
+      const [language, lsp] = await Promise.all([desc ? desc.load() : [], lspExtensionFor(path)])
+      if (my !== seq) return // a newer tab switch won the race
+      state = makeState(path, doc, language, lsp)
+      states.set(path, state)
+    }
+    if (my !== seq) return
     current.setState(state)
     current.focus()
   }

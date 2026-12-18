@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -165,6 +166,7 @@ func (m *Manager) Get(lang string) (*Proc, error) {
 	}
 	cmd := exec.Command(bin, cmdline[1:]...)
 	cmd.Dir = m.root
+	cmd.Stderr = os.Stderr // language server errors surface in the bfv log
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

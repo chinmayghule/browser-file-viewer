@@ -12,6 +12,7 @@ export default function App() {
     () => true,
     () => {
       void actions.loadDir('')
+      void actions.loadInfo()
       const onKey = (e: KeyboardEvent) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
           e.preventDefault()
@@ -43,6 +44,7 @@ export default function App() {
               <Editor
                 path={tab().path}
                 doc={tab().doc}
+                openTabs={store.tabs.map((t) => t.path)}
                 onChange={actions.setDoc}
                 onSave={(p) => void actions.save(p)}
               />

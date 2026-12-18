@@ -55,6 +55,20 @@ export class Api {
     return res.json()
   }
 
+  async info(): Promise<{ root: string; name: string }> {
+    const res = await this.request('/api/info')
+    return res.json()
+  }
+
+  /** Absolute WebSocket URL for a server endpoint, with the token. */
+  wsURL(path: string, params: Record<string, string> = {}): string {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+    const url = new URL(`${proto}://${location.host}${path}`)
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
+    url.searchParams.set('token', this.token)
+    return url.toString()
+  }
+
   async read(path: string): Promise<string> {
     const res = await this.request(`/api/file?path=${encodeURIComponent(path)}`)
     return res.text()
@@ -88,8 +102,7 @@ export class Api {
 
   /** Opens the event socket; returns a closer. */
   watch(onEvents: (events: FsEvent[]) => void): () => void {
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    const ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(this.token)}`)
+    const ws = new WebSocket(this.wsURL('/ws'))
     ws.onmessage = (m) => {
       try {
         const data = JSON.parse(String(m.data))

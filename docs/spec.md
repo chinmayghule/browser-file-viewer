@@ -15,7 +15,7 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       listed in the background and matching branches are open with file names visible.
 - [x] FR6 Tabs: open several files, activate, close; closing the active tab activates
       a neighbor.
-- [ ] FR7 Tabs reorder by drag; the order persists.
+- [x] FR7 Tabs reorder by drag; the order persists.
 - [x] FR8 The file open in the viewer is highlighted in the tree.
 - [ ] FR9 Rename a file or folder from the tree (handle mode; read-write permission;
       snapshot mode explains why not).

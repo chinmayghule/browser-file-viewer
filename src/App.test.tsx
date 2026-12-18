@@ -23,6 +23,8 @@ function resetStore(): void {
     settings: DEFAULT_SETTINGS,
     fileZooms: {},
     sidebarOpen: true,
+    recentProjects: [],
+    recentProjectId: null,
   });
 }
 

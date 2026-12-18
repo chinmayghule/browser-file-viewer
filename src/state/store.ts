@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   addRecentProject,
+  getRecentProject,
   listRecentProjects,
   removeRecentProject,
   requestProjectAccess,
+  updateRecentProjectSession,
 } from '../lib/recentProjects';
 import {
   listDirectory,
@@ -83,10 +85,18 @@ interface ViewerState {
   fileZooms: Record<string, number>;
   sidebarOpen: boolean;
   recentProjects: RecentProject[];
+  /** Recent-project record backing the open project, for session restore. */
+  recentProjectId: string | null;
 
   openProject: () => Promise<void>;
   openProjectSnapshot: (files: FileList | File[]) => void;
-  openProjectHandle: (handle: FileSystemDirectoryHandle) => Promise<void>;
+  openProjectHandle: (
+    handle: FileSystemDirectoryHandle,
+    recentId?: string,
+  ) => Promise<void>;
+  restoreSession: (id: string) => Promise<void>;
+  saveSession: () => void;
+  revealPath: (path: string) => Promise<void>;
   loadRecentProjects: () => Promise<void>;
   openRecentProject: (id: string) => Promise<void>;
   forgetRecentProject: (id: string) => Promise<void>;
@@ -158,6 +168,7 @@ export const useViewerStore = create<ViewerState>()(
       fileZooms: {},
       sidebarOpen: true,
       recentProjects: [],
+      recentProjectId: null,
 
       openProject: async () => {
         try {
@@ -169,21 +180,100 @@ export const useViewerStore = create<ViewerState>()(
           }
           set(handleProjectState(project));
           await get().loadDirectory('');
-          if (project.root) await addRecentProject(project.root);
+          if (project.root) {
+            const recent = await addRecentProject(project.root);
+            if (recent) set({ recentProjectId: recent.id });
+          }
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }
       },
 
-      openProjectHandle: async (handle) => {
+      openProjectHandle: async (handle, recentId) => {
         try {
           set({ loading: true, error: null });
           const project = openProjectFromHandle(handle);
           set(handleProjectState(project));
+          set({ recentProjectId: recentId ?? null });
+          if (!recentId) {
+            const recent = await addRecentProject(handle);
+            set({ recentProjectId: recent?.id ?? null });
+          }
           await get().loadDirectory('');
-          await addRecentProject(handle);
+          if (get().recentProjectId) {
+            await get().restoreSession(get().recentProjectId as string);
+          }
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
+      restoreSession: async (id) => {
+        const record = await getRecentProject(id);
+        const session = record?.session;
+        if (!session || !get().project) return;
+
+        // Tabs can point into directories that were not expanded this visit.
+        for (const saved of session.tabs) {
+          await get().revealPath(saved.path);
+        }
+
+        const tabs: OpenTab[] = [];
+        const contents: Record<string, string> = {};
+        let skipped = 0;
+        for (const saved of session.tabs) {
+          const project = get().project;
+          if (!project) return;
+          try {
+            const text = await readFileText(project, saved.path);
+            tabs.push({
+              path: saved.path,
+              name: saved.path.split('/').pop() ?? saved.path,
+              mode: saved.mode,
+            });
+            contents[saved.path] = text;
+          } catch {
+            skipped += 1;
+          }
+        }
+
+        const activePath =
+          session.activePath && tabs.some((tab) => tab.path === session.activePath)
+            ? session.activePath
+            : (tabs[0]?.path ?? null);
+
+        set({
+          tabs,
+          contents,
+          activePath,
+          loading: false,
+          error:
+            skipped > 0
+              ? `${skipped} file${skipped === 1 ? '' : 's'} from the last session could not be restored.`
+              : null,
+        });
+
+        if (activePath) await get().revealPath(activePath);
+      },
+
+      saveSession: () => {
+        const { recentProjectId, tabs, activePath } = get();
+        if (!recentProjectId) return;
+        void updateRecentProjectSession(recentProjectId, {
+          tabs: tabs.map(({ path, mode }) => ({ path, mode })),
+          activePath,
+          savedAt: Date.now(),
+        }).catch(() => {
+          // Session saving is best-effort; never break the viewer for it.
+        });
+      },
+
+      revealPath: async (path) => {
+        const segments = path.split('/').slice(0, -1);
+        let current = '';
+        for (const segment of segments) {
+          current = current ? `${current}/${segment}` : segment;
+          await get().loadDirectory(current);
         }
       },
 
@@ -204,7 +294,7 @@ export const useViewerStore = create<ViewerState>()(
             set({ loading: false, error: 'Access to the project was denied.' });
             return;
           }
-          await get().openProjectHandle(recent.handle);
+          await get().openProjectHandle(recent.handle, recent.id);
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }
@@ -223,7 +313,8 @@ export const useViewerStore = create<ViewerState>()(
         }
       },
 
-      closeProject: () =>
+      closeProject: () => {
+        get().saveSession();
         set({
           project: null,
           tree: null,
@@ -232,7 +323,9 @@ export const useViewerStore = create<ViewerState>()(
           contents: {},
           loading: false,
           error: null,
-        }),
+          recentProjectId: null,
+        });
+      },
 
       loadDirectory: async (path) => {
         const { project } = get();
@@ -508,6 +601,7 @@ export const useViewerStore = create<ViewerState>()(
       partialize: (state) => ({
         settings: state.settings,
         fileZooms: state.fileZooms,
+        sidebarOpen: state.sidebarOpen,
       }),
       migrate: (persisted, version) => {
         const state = persisted as {

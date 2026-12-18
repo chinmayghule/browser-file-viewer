@@ -12,7 +12,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../lib/recentProjects', () => ({
   MAX_RECENT_PROJECTS: 8,
   listRecentProjects: vi.fn(async () => [
-    { id: '1', name: 'my-project', handle: mocks.handle, openedAt: Date.now() },
+    {
+      id: '1',
+      name: 'my-project',
+      handle: mocks.handle,
+      openedAt: Date.now(),
+      session: {
+        tabs: [{ path: 'src/a.ts', mode: 'code' }],
+        activePath: 'src/a.ts',
+        savedAt: Date.now(),
+      },
+    },
     {
       id: '2',
       name: 'older-project',
@@ -20,6 +30,7 @@ vi.mock('../../lib/recentProjects', () => ({
       openedAt: Date.now() - 86_400_000,
     },
   ]),
+  readLastProjectId: vi.fn(() => '1'),
   addRecentProject: vi.fn(async () => {}),
   removeRecentProject: mocks.removeRecentProject,
   requestProjectAccess: vi.fn(async () => true),
@@ -41,7 +52,17 @@ describe('Home', () => {
       fileZooms: {},
       sidebarOpen: true,
       recentProjects: [],
+      recentProjectId: null,
     });
+  });
+
+  it('offers to resume the last project with its open file count', async () => {
+    render(<Home onOpenSettings={vi.fn()} />);
+
+    expect(
+      await screen.findByText('Continue where you left off'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('1 open')).toBeInTheDocument();
   });
 
   it('lists remembered projects and forgets one', async () => {

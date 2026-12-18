@@ -1,8 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ChangeEvent } from 'react';
-import { Clock, FileSearch, FolderOpen, Settings, X } from 'lucide-react';
+import {
+  ChevronRight,
+  Clock,
+  FileSearch,
+  FolderOpen,
+  PlayCircle,
+  Settings,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supportsDirectoryPicker } from '../../lib/fs';
+import { readLastProjectId } from '../../lib/recentProjects';
 import { useViewerStore } from '../../state/store';
 
 const MINUTE = 60 * 1000;
@@ -34,6 +43,10 @@ export function Home({ onOpenSettings }: HomeProps) {
   const error = useViewerStore((state) => state.error);
   const setError = useViewerStore((state) => state.setError);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const resumeTarget = useMemo(() => {
+    const lastId = readLastProjectId();
+    return recentProjects.find((entry) => entry.id === lastId) ?? recentProjects[0];
+  }, [recentProjects]);
 
   useEffect(() => {
     void loadRecentProjects();
@@ -61,6 +74,37 @@ export function Home({ onOpenSettings }: HomeProps) {
             Open a local project and read it here. Nothing is uploaded.
           </p>
         </header>
+
+        {resumeTarget && (
+          <button
+            type="button"
+            className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+            disabled={loading}
+            onClick={() => void openRecentProject(resumeTarget.id)}
+          >
+            <PlayCircle
+              className="size-5 shrink-0 text-icon-folder"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">
+                Continue where you left off
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {resumeTarget.name}
+                {resumeTarget.session && resumeTarget.session.tabs.length > 0
+                  ? ` - ${resumeTarget.session.tabs.length} file${
+                      resumeTarget.session.tabs.length === 1 ? '' : 's'
+                    } open`
+                  : ''}
+              </span>
+            </span>
+            <ChevronRight
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </button>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {supportsDirectoryPicker ? (
@@ -132,6 +176,11 @@ export function Home({ onOpenSettings }: HomeProps) {
                     <span className="min-w-0 flex-1 truncate font-medium">
                       {entry.name}
                     </span>
+                    {entry.session && entry.session.tabs.length > 0 && (
+                      <span className="shrink-0 rounded-sm bg-muted px-1.5 text-[11px] text-muted-foreground">
+                        {entry.session.tabs.length} open
+                      </span>
+                    )}
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {timeAgo(entry.openedAt)}
                     </span>

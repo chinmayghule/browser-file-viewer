@@ -1,29 +1,47 @@
 /**
- * Recently opened projects, remembered across visits.
+ * Recently opened projects and their last session, remembered across visits.
  *
  * Directory handles are structured-cloneable, so they live in IndexedDB;
  * localStorage only holds small JSON. Reopening a remembered project still
  * needs a click and a permission prompt from the browser - that is by design.
  */
 
-import type { PermissionCapableHandle } from './types';
+import type { PermissionCapableHandle, ViewMode } from './types';
 
-const DB_NAME = 'bfv:recents';const DB_VERSION = 1;
+const DB_NAME = 'bfv:recents';
+const DB_VERSION = 2;
 const STORE_NAME = 'projects';
+const LAST_PROJECT_KEY = 'bfv:last-project';
 export const MAX_RECENT_PROJECTS = 8;
+
+/** One open tab, enough to reopen it from disk. */
+export interface ProjectSessionTab {
+  path: string;
+  mode: ViewMode;
+}
+
+/** The viewer state restored after re-granting directory access. */
+export interface ProjectSession {
+  tabs: ProjectSessionTab[];
+  activePath: string | null;
+  savedAt: number;
+}
 
 export interface RecentProject {
   id: string;
   name: string;
   handle: FileSystemDirectoryHandle;
   openedAt: number;
+  session?: ProjectSession;
 }
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+        request.result.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -55,6 +73,18 @@ function write(
   });
 }
 
+async function sameEntry(
+  candidate: FileSystemDirectoryHandle,
+  handle: FileSystemDirectoryHandle,
+): Promise<boolean> {
+  if (typeof candidate.isSameEntry !== 'function') return false;
+  try {
+    return await candidate.isSameEntry(handle);
+  } catch {
+    return false;
+  }
+}
+
 export async function listRecentProjects(): Promise<RecentProject[]> {
   if (typeof indexedDB === 'undefined') return [];
   const db = await openDatabase();
@@ -66,17 +96,33 @@ export async function listRecentProjects(): Promise<RecentProject[]> {
   }
 }
 
+export async function getRecentProject(
+  id: string,
+): Promise<RecentProject | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openDatabase();
+  try {
+    const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
+    const record = await requestResult(
+      store.get(id) as IDBRequest<RecentProject | undefined>,
+    );
+    return record ?? null;
+  } finally {
+    db.close();
+  }
+}
+
 /** Remember a project, moving it to the top; keeps at most MAX entries. */
 export async function addRecentProject(
   handle: FileSystemDirectoryHandle,
-): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+): Promise<RecentProject | null> {
+  if (typeof indexedDB === 'undefined') return null;
   const db = await openDatabase();
   try {
     const existing = await readAll(db);
     let record: RecentProject | undefined;
     for (const candidate of existing) {
-      if (await candidate.handle.isSameEntry(handle)) {
+      if (await sameEntry(candidate.handle, handle)) {
         record = candidate;
         break;
       }
@@ -86,6 +132,7 @@ export async function addRecentProject(
       name: handle.name,
       handle,
       openedAt: Date.now(),
+      session: record?.session,
     };
     await write(db, 'readwrite', (store) => store.put(next));
     const stale = existing
@@ -95,6 +142,28 @@ export async function addRecentProject(
     for (const entry of stale) {
       await write(db, 'readwrite', (store) => store.delete(entry.id));
     }
+    writeLastProjectId(next.id);
+    return next;
+  } finally {
+    db.close();
+  }
+}
+
+export async function updateRecentProjectSession(
+  id: string,
+  session: ProjectSession,
+): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDatabase();
+  try {
+    const store = db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME);
+    const record = await requestResult(
+      store.get(id) as IDBRequest<RecentProject | undefined>,
+    );
+    if (!record) return;
+    await write(db, 'readwrite', (target) =>
+      target.put({ ...record, session, openedAt: Date.now() }),
+    );
   } finally {
     db.close();
   }
@@ -105,8 +174,34 @@ export async function removeRecentProject(id: string): Promise<void> {
   const db = await openDatabase();
   try {
     await write(db, 'readwrite', (store) => store.delete(id));
+    if (readLastProjectId() === id) clearLastProjectId();
   } finally {
     db.close();
+  }
+}
+
+/** The project the viewer offered to resume last, if any. */
+export function readLastProjectId(): string | null {
+  try {
+    return localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastProjectId(id: string): void {
+  try {
+    localStorage.setItem(LAST_PROJECT_KEY, id);
+  } catch {
+    // Storage can be unavailable (private modes, quota); resume is optional.
+  }
+}
+
+export function clearLastProjectId(): void {
+  try {
+    localStorage.removeItem(LAST_PROJECT_KEY);
+  } catch {
+    // Ignore.
   }
 }
 

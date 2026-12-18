@@ -10,9 +10,9 @@ verification. History stays at the bottom, one line per shipped pass.
 - [x] 2 Sidebar search: verify it opens the directory and shows the file name; load
       unloaded folders while searching.
 - [x] 3 Colored icons (sidebar file/folder types first).
-- [ ] 4 Tabs reorder by drag, order persisted locally. (Owner confirmed: order must
-      persist across reloads when tabs were open. Saved per project with the session;
-      verification pending.)
+- [x] 4 Tabs reorder by drag, order persisted locally. (Owner confirmed: order
+      persists across reloads when tabs were open; saved per project with the
+      session and covered by the restore test.)
 - [ ] 5 Sidebar drag-move of files and folders: transactional copy-verify-delete with
       rollback and progress; stress-test on `/projects/ecom-v0` only. (Engine, tests,
       store and UI done; real on-disk move/rename not yet tested in a browser.)
@@ -67,3 +67,5 @@ verification. History stays at the bottom, one line per shipped pass.
   page + recents, markdown blocks, LSP (TS/JS, lazy Monaco), virtualization, fonts,
   colored icons, sidebar placement/width, no-wrap scrollbar, 172 tests. Commit
   `fd868ad` on `dev` (not pushed yet).
+- 2026-12-18 session persistence: tabs, order, active file and modes restore on
+  reopen after permission; sidebar state persisted; 179 tests.

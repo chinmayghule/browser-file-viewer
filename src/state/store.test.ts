@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   APP_ZOOM_MAX,
   APP_ZOOM_MIN,
@@ -10,6 +11,7 @@ import {
   FONT_SIZE_MIN,
   useViewerStore,
 } from './store';
+import { getRecentProject } from '../lib/recentProjects';
 import { buildTree } from '../lib/tree';
 import { FakeDirectoryHandle, projectFromFake } from '../test/fakeFs';
 
@@ -32,6 +34,8 @@ function resetStore(): void {
     settings: DEFAULT_SETTINGS,
     fileZooms: {},
     sidebarOpen: true,
+    recentProjects: [],
+    recentProjectId: null,
   });
 }
 
@@ -251,18 +255,12 @@ describe('lazy handle projects', () => {
   });
 
   it('opens a remembered handle and closes it again', async () => {
-    const root = {
-      kind: 'directory',
-      name: 'demo',
-      async *entries() {
-        yield ['a.txt', { kind: 'file', name: 'a.txt' }];
-      },
-      async getDirectoryHandle() {
-        throw new Error('no deeper directory');
-      },
-    } as unknown as FileSystemDirectoryHandle;
+    const root = new FakeDirectoryHandle('demo');
+    root.addFile('a.txt', 'a');
 
-    await useViewerStore.getState().openProjectHandle(root);
+    await useViewerStore
+      .getState()
+      .openProjectHandle(root as unknown as FileSystemDirectoryHandle);
 
     expect(useViewerStore.getState().project?.name).toBe('demo');
     expect(
@@ -275,6 +273,64 @@ describe('lazy handle projects', () => {
     expect(useViewerStore.getState().tree).toBeNull();
     expect(useViewerStore.getState().tabs).toEqual([]);
     expect(useViewerStore.getState().activePath).toBeNull();
+  });
+});
+
+describe('session restore', () => {
+  beforeEach(resetStore);
+
+  function fakeRoot(): FakeDirectoryHandle {
+    const root = new FakeDirectoryHandle('demo');
+    root.addDirectory('src').addFile('a.ts', 'const a = 1;');
+    root.addFile('b.md', '# b');
+    return root;
+  }
+
+  it('restores tabs, modes, order, active file and contents after reopening', async () => {
+    const first = fakeRoot();
+    await useViewerStore
+      .getState()
+      .openProjectHandle(first as unknown as FileSystemDirectoryHandle);
+    await useViewerStore.getState().loadDirectory('src');
+    await useViewerStore.getState().openFile('src/a.ts');
+    await useViewerStore.getState().openFile('b.md');
+    useViewerStore.getState().setMode('b.md', 'code');
+
+    const recentId = useViewerStore.getState().recentProjectId;
+    expect(recentId).not.toBeNull();
+    useViewerStore.getState().saveSession();
+    await vi.waitFor(async () => {
+      const record = await getRecentProject(recentId as string);
+      expect(record?.session?.tabs).toHaveLength(2);
+    });
+
+    // A reload keeps storage but drops everything tied to the old handles.
+    useViewerStore.setState({
+      project: null,
+      tree: null,
+      tabs: [],
+      activePath: null,
+      contents: {},
+      loading: false,
+      error: null,
+      recentProjectId: null,
+    });
+
+    await useViewerStore
+      .getState()
+      .openProjectHandle(
+        fakeRoot() as unknown as FileSystemDirectoryHandle,
+        recentId as string,
+      );
+
+    const state = useViewerStore.getState();
+    expect(state.tabs.map(({ path, mode }) => [path, mode])).toEqual([
+      ['src/a.ts', 'code'],
+      ['b.md', 'code'],
+    ]);
+    expect(state.activePath).toBe('b.md');
+    expect(state.contents['src/a.ts']).toBe('const a = 1;');
+    expect(state.contents['b.md']).toBe('# b');
   });
 });
 

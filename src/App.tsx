@@ -211,6 +211,21 @@ export function App() {
     toggleSidebar,
   ]);
 
+  // Persist the open tabs (and their order) for the current project.
+  useEffect(() => {
+    let last = '';
+    return useViewerStore.subscribe((state) => {
+      const key = JSON.stringify([
+        state.recentProjectId,
+        state.tabs.map((tab) => [tab.path, tab.mode]),
+        state.activePath,
+      ]);
+      if (key === last) return;
+      last = key;
+      state.saveSession();
+    });
+  }, []);
+
   return (
     <div
       className="app flex overflow-hidden bg-background text-foreground"

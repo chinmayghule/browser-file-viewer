@@ -19,7 +19,7 @@ Browser-only file viewer (React 19 + TypeScript + Vite, pnpm). No backend: files
 ## Layout
 
 - `src/lib/` pure logic: `fs.ts` (directory access), `tree.ts`, `markdown.ts`, `highlight.ts`, `fileStats.ts`, `types.ts` (shared contracts).
-- `src/state/store.ts` - all app state (zustand; persists `settings` + `fileFontSizes` under `bfv:state`).
+- `src/state/store.ts` - all app state (zustand; persists `settings`, `fileZooms` and `sidebarOpen` under `bfv:state`; recent projects and their last session live in IndexedDB `bfv:recents`).
 - `src/components/` UI. Tailwind v4; theme tokens and global CSS in `src/index.css`; shadcn components on Base UI in `src/components/ui/`.
 
 ## Commits

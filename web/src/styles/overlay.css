@@ -1,0 +1,67 @@
+/* Fullscreen diagram overlay: zoom with the wheel, drag to pan. */
+
+.svg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  background: rgb(0 0 0 / 85%);
+}
+
+.svg-overlay.open {
+  display: block;
+}
+
+.svg-overlay-close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 1;
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.svg-overlay-close:hover {
+  background: rgb(255 255 255 / 20%);
+}
+
+.svg-overlay-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  color: #aaa;
+  font-size: 12px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.svg-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.svg-stage:active {
+  cursor: grabbing;
+}
+
+.svg-stage > svg {
+  flex: none;
+  transform-origin: center center;
+  will-change: transform;
+}

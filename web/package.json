@@ -23,12 +23,16 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@fontsource-variable/geist": "^5.3.1",
     "@solid-primitives/virtual": "^1.1.1",
     "@solidjs/web": "^2.0.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "@ui-sdk/solid": "0.1.0-beta.25",
     "dompurify": "^3.5.1",
     "marked": "^18.4.2",
     "mermaid": "^13.0.0",
-    "solid-js": "^2.0.5"
+    "solid-js": "^2.0.5",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@solidjs/vite-plugin": "^3.0.1",

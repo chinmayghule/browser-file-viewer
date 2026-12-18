@@ -1,0 +1,27 @@
+/* App-chrome aliases over the shadcn-style semantic tokens in tailwind.css,
+   plus the few tokens that are specific to this app. */
+
+:root {
+  --ui-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Cascadia Code Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --editor-font: 14px;
+  --sidebar-width: 260px;
+  --tab-max-width: 200px;
+
+  /* Short aliases used by the custom chrome styles. */
+  --bg: var(--background);
+  --panel: var(--sidebar);
+  --panel-hover: var(--accent);
+  --active: var(--secondary);
+  --text: var(--foreground);
+  --muted: var(--muted-foreground);
+
+  /* Link / focus / dirty marks: a real hue instead of the neutral surfaces. */
+  --highlight: #2563eb;
+  --dir: #d97706;
+}
+
+.dark {
+  --highlight: #93c5fd;
+  --dir: #fbbf24;
+}

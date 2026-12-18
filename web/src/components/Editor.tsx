@@ -15,6 +15,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
 import { lspExtensionFor } from '../lib/lsp'
+import { store } from '../state/store'
 
 type Props = {
   path: string
@@ -75,6 +76,7 @@ export function Editor(props: Props) {
         ]),
         language,
         lsp,
+        ...(store.settings.wordWrap ? [EditorView.lineWrapping] : []),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) props.onChange(path, u.state.doc.toString())
         }),
@@ -123,6 +125,22 @@ export function Editor(props: Props) {
       if (doc === view.state.doc.toString()) return
       states.delete(path)
       void show(path, doc)
+    },
+  )
+
+  // LSP and word wrap are baked into a tab's state at creation; when either
+  // is toggled, drop the cached states and rebuild the visible one. The first
+  // run is the initial value, not a change.
+  let flagsApplied = false
+  createEffect(
+    () => [store.lspEnabled, store.settings.wordWrap] as const,
+    () => {
+      if (!flagsApplied) {
+        flagsApplied = true
+        return
+      }
+      states.clear()
+      if (shown) void show(shown, props.doc)
     },
   )
 

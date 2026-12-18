@@ -1,4 +1,4 @@
-import { createEffect } from 'solid-js'
+import { createEffect, createSignal, Show } from 'solid-js'
 import { actions, isMarkdown, store } from './state/store'
 import { Tabs } from './components/Tabs'
 import { Tree } from './components/Tree'
@@ -7,14 +7,18 @@ import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { Search } from './components/Search'
 import { Settings } from './components/Settings'
-import { Show } from 'solid-js'
 
 export default function App() {
+  const media = window.matchMedia('(prefers-color-scheme: dark)')
+  const [schemeDark, setSchemeDark] = createSignal(media.matches)
+
   createEffect(
     () => true,
     () => {
       void actions.loadDir('')
       void actions.loadInfo().then(() => actions.restoreSession())
+      const onScheme = (e: MediaQueryListEvent) => setSchemeDark(e.matches)
+      media.addEventListener('change', onScheme)
       const onKey = (e: KeyboardEvent) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
           e.preventDefault()
@@ -28,6 +32,7 @@ export default function App() {
       window.addEventListener('keydown', onKey)
       const stop = actions.watch()
       return () => {
+        media.removeEventListener('change', onScheme)
         window.removeEventListener('keydown', onKey)
         stop()
       }
@@ -47,16 +52,35 @@ export default function App() {
     () => actions.persistSession(),
   )
 
-  // Apply settings to the document and keep them in localStorage.
+  // Apply settings to the document and keep them in localStorage. The compute
+  // phase lists every field (plus the resolved system scheme) so changes
+  // retrigger; the apply phase reads the current values untracked.
   createEffect(
-    () => [store.settings.theme, store.settings.fontSize, store.settings.zoom, store.settings.sidebarWidth] as const,
-    ([theme, fontSize, zoom, sidebarWidth]) => {
+    () =>
+      [
+        store.settings.theme,
+        store.settings.fontSize,
+        store.settings.zoom,
+        store.settings.sidebarWidth,
+        store.settings.fontFamily,
+        store.settings.wordWrap,
+        store.settings.sidebarSide,
+        schemeDark(),
+      ] as const,
+    () => {
+      const settings = store.settings
       const root = document.documentElement
-      root.dataset.theme = theme
-      root.style.setProperty('--editor-font', `${fontSize}px`)
-      root.style.setProperty('--sidebar-width', `${sidebarWidth}px`)
+      const dark = settings.theme === 'dark' || (settings.theme === 'system' && schemeDark())
+      root.classList.toggle('dark', dark)
+      root.style.colorScheme = dark ? 'dark' : 'light'
+      root.style.setProperty('--editor-font', `${settings.fontSize}px`)
+      root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
+      document.body.style.fontFamily =
+        settings.fontFamily === 'inter'
+          ? "'Inter Variable', ui-sans-serif, system-ui, sans-serif"
+          : 'system-ui, sans-serif'
       const app = document.getElementById('root')
-      if (app) app.style.zoom = String(zoom)
+      if (app) app.style.zoom = String(settings.zoom)
       actions.persistSettings()
     },
   )
@@ -64,7 +88,7 @@ export default function App() {
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
 
   return (
-    <div class="app">
+    <div class={`app${store.settings.sidebarSide === 'right' ? ' sidebar-right' : ''}`}>
       <aside class="sidebar">
         <Search />
         <Tree />

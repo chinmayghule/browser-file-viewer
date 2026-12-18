@@ -1,0 +1,18 @@
+/* Local copies of the latin variable fonts the old app used, so the UI and
+   the editor keep the same typography without a font CDN or extra deps. */
+
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+@font-face {
+  font-family: 'Cascadia Code Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 700;
+  src: url('./assets/fonts/cascadia-code-latin-wght-normal.woff2') format('woff2-variations');
+}

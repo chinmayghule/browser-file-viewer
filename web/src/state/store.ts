@@ -33,10 +33,23 @@ export type Settings = {
   zoom: number
   /** Sidebar width in px. */
   sidebarWidth: number
+  /** UI font: Inter Variable (like the old app) or the system stack. */
+  fontFamily: 'inter' | 'system'
+  /** Soft-wraps long lines in the editor. */
+  wordWrap: boolean
+  sidebarSide: 'left' | 'right'
 }
 
 const SETTINGS_KEY = 'bfv-settings'
-const defaultSettings: Settings = { theme: 'dark', fontSize: 13, zoom: 1, sidebarWidth: 260 }
+const defaultSettings: Settings = {
+  theme: 'system',
+  fontSize: 14,
+  zoom: 1,
+  sidebarWidth: 260,
+  fontFamily: 'inter',
+  wordWrap: false,
+  sidebarSide: 'left',
+}
 
 function readSettings(): Settings {
   try {
@@ -118,6 +131,11 @@ export const actions = {
     }
   },
 
+  /** Turns language-server integration on or off for tabs opened from now on. */
+  setLspEnabled(enabled: boolean): void {
+    update({ lspEnabled: enabled })
+  },
+
   /** Opens or closes the settings panel. */
   toggleSettings(open?: boolean): void {
     update({ settingsOpen: open ?? !state.settingsOpen })
@@ -135,6 +153,12 @@ export const actions = {
     } catch {
       // storage unavailable: settings just won't persist
     }
+  },
+
+  resetSettings(): void {
+    setState((s) => {
+      Object.assign(s.settings, defaultSettings)
+    })
   },
 
   /** Writes the reopenable parts of the state (tabs, modes, active, expanded). */

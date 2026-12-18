@@ -46,6 +46,7 @@ func New(root *fsops.Root, token string) *Server {
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
 	s.mux.Handle("/", assets.Handler())
 	return s
@@ -153,6 +154,32 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSearch streams matches as newline-delimited JSON.
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if q == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing q"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	fl, _ := w.(http.Flusher)
+	enc := json.NewEncoder(w)
+	err := s.root.Search(r.Context(), r.URL.Query().Get("path"), q, 1000, func(m fsops.Match) error {
+		if err := enc.Encode(m); err != nil {
+			return err
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+		return nil
+	})
+	if err != nil {
+		_ = enc.Encode(map[string]string{"error": err.Error()})
+	}
 }
 
 func (s *Server) fsError(w http.ResponseWriter, err error) {

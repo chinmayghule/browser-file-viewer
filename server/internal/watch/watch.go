@@ -12,18 +12,9 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-)
 
-// ignoredNames are directories never watched nor reported.
-var ignoredNames = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	"dist":         true,
-	"build":        true,
-	"vendor":       true,
-	".idea":        true,
-	".vscode":      true,
-}
+	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
+)
 
 const (
 	// debounce is the quiet window per path before an event is emitted.
@@ -84,7 +75,7 @@ func (w *Watcher) addTree(dir string) error {
 		if !d.IsDir() {
 			return nil
 		}
-		if p != dir && ignoredNames[d.Name()] {
+		if p != dir && fsops.IgnoredDir(d.Name()) {
 			return filepath.SkipDir
 		}
 		return w.fw.Add(p)
@@ -125,7 +116,7 @@ func (w *Watcher) queue(ev fsnotify.Event) {
 	}
 	if ev.Op&fsnotify.Create != 0 {
 		if info, err := os.Lstat(p); err == nil && info.IsDir() {
-			if ignoredNames[info.Name()] {
+			if fsops.IgnoredDir(info.Name()) {
 				return
 			}
 			_ = w.addTree(p)
@@ -137,7 +128,7 @@ func (w *Watcher) queue(ev fsnotify.Event) {
 	}
 	rel = filepath.ToSlash(rel)
 	for _, seg := range strings.Split(rel, "/") {
-		if ignoredNames[seg] {
+		if fsops.IgnoredDir(seg) {
 			return
 		}
 	}

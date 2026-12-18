@@ -133,6 +133,40 @@ func TestTreeAndFileRoundtrip(t *testing.T) {
 	}
 }
 
+func TestSearchEndpoint(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo needle\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("needle too\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do(t, h, "GET", "/api/search?q=needle", "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("search = %d", w.Code)
+	}
+	var got []fsops.Match
+	for _, line := range strings.Split(strings.TrimSpace(w.Body.String()), "\n") {
+		var m fsops.Match
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("bad ndjson line %q: %v", line, err)
+		}
+		got = append(got, m)
+	}
+	if len(got) != 2 || got[0].Path != "a.txt" || got[0].Line != 2 {
+		t.Fatalf("matches = %+v", got)
+	}
+
+	if w := do(t, h, "GET", "/api/search", "", auth); w.Code != http.StatusBadRequest {
+		t.Fatalf("missing q = %d, want 400", w.Code)
+	}
+}
+
 func TestFileErrors(t *testing.T) {
 	s, dir := newTestServer(t)
 	h := s.Handler()

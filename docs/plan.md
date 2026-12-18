@@ -14,10 +14,10 @@ verification. History stays at the bottom, one line per shipped pass.
       persists across reloads when tabs were open; saved per project with the
       session and covered by the restore test.)
 - [ ] 5 Sidebar drag-move of files and folders: transactional copy-verify-delete with
-      rollback and progress; stress-test on `/projects/ecom-v0` only. (Engine, tests,
+      rollback and progress; stress-test on `/home/paradox/projects/ecom-v0` only. (Engine, tests,
       store and UI done; real on-disk move/rename not yet tested in a browser.)
 - [x] 6 Fonts: Inter + Cascadia Code (cursive dropped by owner).
-- [ ] 7 Firefox freeze on large projects: reproduce with `/projects/ecom-v1`, profile,
+- [ ] 7 Firefox freeze on large projects: reproduce with `/home/paradox/projects/ecom-v1`, profile,
       fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; search's
       background walk is now capped at 200 directories per query and yields between
       loads. Firefox still unverified.)
@@ -34,7 +34,7 @@ verification. History stays at the bottom, one line per shipped pass.
 - [x] 11 No-wrap code overflow: thin horizontal scrollbar at the bottom.
 - [x] 12 Active file highlighted in the sidebar.
 - [ ] 13 Rename files and folders in the sidebar. (Folder rename confirmed in Chrome;
-      real on-disk rename still to test with item 5 on `/projects/ecom-v0`.)
+      real on-disk rename still to test with item 5 on `/home/paradox/projects/ecom-v0`.)
 - [x] 14 Sidebar left/right and draggable width (clamped, persisted).
 - [x] 15 Hardcoded-value audit: move colors, sizes and limits to tokens/constants.
 

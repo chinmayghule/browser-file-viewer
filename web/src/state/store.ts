@@ -31,18 +31,29 @@ const [state, setState] = createStore<State>({
 
 export const store = state
 
-const update = (patch: Partial<State>) => setState((s) => ({ ...s, ...patch }))
-const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
+
+// Solid 2 stores update as drafts: mutate inside the callback, return nothing.
+const update = (patch: Partial<State>) =>
+  setState((s) => {
+    Object.assign(s, patch)
+  })
+
 const patchTab = (path: string, patch: Partial<Tab>) =>
-  setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.path === path ? { ...t, ...patch } : t)) }))
+  setState((s) => {
+    const tab = s.tabs.find((t) => t.path === path)
+    if (tab) Object.assign(tab, patch)
+  })
 
 export const actions = {
   async loadDir(path: string): Promise<void> {
     if (state.entries[path]) return
     try {
       const entries = await api.list(path)
-      setState((s) => ({ ...s, entries: { ...s.entries, [path]: entries } }))
+      setState((s) => {
+        s.entries[path] = entries
+      })
     } catch (err) {
       update({ status: `list ${path || '/'} failed: ${(err as Error).message}` })
     }
@@ -50,7 +61,9 @@ export const actions = {
 
   async toggleDir(path: string): Promise<void> {
     const open = !state.expanded[path]
-    setState((s) => ({ ...s, expanded: { ...s.expanded, [path]: open } }))
+    setState((s) => {
+      s.expanded[path] = open
+    })
     if (open) await actions.loadDir(path)
   },
 
@@ -61,24 +74,24 @@ export const actions = {
     }
     try {
       const doc = await api.read(path)
-      setState((s) => ({
-        ...s,
-        tabs: [...s.tabs, { path, doc, saved: doc, changedOnDisk: false }],
-        active: path,
-      }))
+      setState((s) => {
+        s.tabs.push({ path, doc, saved: doc, changedOnDisk: false })
+        s.active = path
+      })
     } catch (err) {
       update({ status: `open ${path} failed: ${(err as Error).message}` })
     }
   },
 
   closeTab(path: string): void {
-    const index = state.tabs.findIndex((t) => t.path === path)
-    if (index < 0) return
     setState((s) => {
-      const tabs = s.tabs.filter((t) => t.path !== path)
-      if (s.active !== path) return { ...s, tabs }
-      const next = tabs[index] ?? tabs[index - 1]
-      return { ...s, tabs, active: next?.path ?? null }
+      const index = s.tabs.findIndex((t) => t.path === path)
+      if (index < 0) return
+      s.tabs.splice(index, 1)
+      if (s.active === path) {
+        const next = s.tabs[index] ?? s.tabs[index - 1]
+        s.active = next?.path ?? null
+      }
     })
   },
 
@@ -124,12 +137,12 @@ export const actions = {
     for (const dir of dirs) {
       try {
         const entries = await api.list(dir)
-        setState((s) => ({ ...s, entries: { ...s.entries, [dir]: entries } }))
+        setState((s) => {
+          s.entries[dir] = entries
+        })
       } catch {
         setState((s) => {
-          const entries = { ...s.entries }
-          delete entries[dir]
-          return { ...s, entries }
+          delete s.entries[dir]
         })
       }
     }

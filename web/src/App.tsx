@@ -3,6 +3,8 @@ import { actions, store } from './state/store'
 import { Tabs } from './components/Tabs'
 import { Tree } from './components/Tree'
 import { StatusBar } from './components/StatusBar'
+import { Editor } from './components/Editor'
+import { Show } from 'solid-js'
 
 export default function App() {
   createEffect(
@@ -23,7 +25,16 @@ export default function App() {
       <div class="work">
         <Tabs />
         <section class="pane">
-          <pre class="file-view">{activeTab()?.doc ?? ''}</pre>
+          <Show when={activeTab()} fallback={<div class="empty-pane">Open a file from the tree</div>}>
+            {(tab) => (
+              <Editor
+                path={tab().path}
+                doc={tab().doc}
+                onChange={actions.setDoc}
+                onSave={(p) => void actions.save(p)}
+              />
+            )}
+          </Show>
         </section>
       </div>
       <StatusBar />

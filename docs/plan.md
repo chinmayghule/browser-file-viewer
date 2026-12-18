@@ -16,13 +16,14 @@ the live file watcher; git status/diff and the terminal come later. Commit the o
 batch first (done: `29ecdfd`), restructure in place, keep the old React app until the
 new one reaches parity, then delete it.
 
-- [ ] P0 Skeleton: Go toolchain available; `server/` Go module; `web/` Vite + Solid
-      scaffold; AGENTS commands and layout rewritten. (web/ scaffold pushed `9e818e6`;
-      Go toolchain pending owner `dnf install`; server skeleton next.)
+- [x] P0 Skeleton: Go toolchain available; `server/` Go module; `web/` Vite + Solid
+      scaffold; AGENTS commands and layout rewritten. (web/ `9e818e6`, docs `09af04b`,
+      server module + HTTP API `0ccc3d0`-next.)
 - [ ] P1 Server core: bind 127.0.0.1, per-session token (URL query/header), Origin check
       on WS; embedded frontend; FS API - lazy one-level listing, streaming read, atomic
       save (temp + rename), path-traversal guard, size caps. Go tests. One push per
-      endpoint group.
+      endpoint group. (Auth, loopback guard, tree/read/save endpoints with tests done;
+      embedded frontend and WS pending.)
 - [ ] P2 Web shell: layout (sidebar tree, tab strip, editor pane, status bar); virtualized
       tree fed by the server; tabs; one CodeMirror EditorView with swapped EditorState per
       tab; dynamic language loading; Ctrl+S save. Push: `feat(web): editor shell`.

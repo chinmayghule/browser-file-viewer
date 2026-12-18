@@ -1,0 +1,157 @@
+// Package server wires the HTTP API: token auth, loopback-only access and the
+// filesystem endpoints backed by fsops.
+package server
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+
+	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
+)
+
+// TokenHeader is the header the web app uses to authenticate.
+const TokenHeader = "X-BFV-Token"
+
+// NewToken returns a random per-session token (32 bytes, URL-safe base64).
+func NewToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand does not fail on supported systems
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// Server is the HTTP API for one project root.
+type Server struct {
+	root  *fsops.Root
+	token string
+	mux   *http.ServeMux
+}
+
+// New builds the API for root, authenticated by token.
+func New(root *fsops.Root, token string) *Server {
+	s := &Server{root: root, token: token, mux: http.NewServeMux()}
+	s.mux.HandleFunc("GET /api/tree", s.handleList)
+	s.mux.HandleFunc("GET /api/file", s.handleRead)
+	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	return s
+}
+
+// Handler returns the secured HTTP handler.
+func (s *Server) Handler() http.Handler {
+	return s.secure(s.mux)
+}
+
+// secure enforces loopback hosts and the session token on every request.
+func (s *Server) secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if !IsLoopbackHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if !s.authorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) authorized(r *http.Request) bool {
+	got := r.Header.Get(TokenHeader)
+	if got == "" {
+		got = r.URL.Query().Get("token")
+	}
+	if got == "" {
+		if c, err := r.Cookie("bfv_token"); err == nil {
+			got = c.Value
+		}
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+}
+
+// IsLoopbackHost reports whether a Host header names the local machine.
+func IsLoopbackHost(host string) bool {
+	h := host
+	if hostPart, _, err := net.SplitHostPort(host); err == nil {
+		h = hostPart
+	}
+	switch h {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.root.List(r.URL.Query().Get("path"))
+	if err != nil {
+		s.fsError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
+	data, err := s.root.Read(r.URL.Query().Get("path"))
+	if err != nil {
+		s.fsError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
+	body := http.MaxBytesReader(w, r.Body, fsops.MaxEditorFile)
+	data, err := io.ReadAll(body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file too large"})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := s.root.Save(r.URL.Query().Get("path"), data); err != nil {
+		s.fsError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) fsError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, fsops.ErrEscape):
+		status = http.StatusBadRequest
+	case errors.Is(err, fsops.ErrTooLarge):
+		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, fsops.ErrBinary):
+		status = http.StatusUnsupportedMediaType
+	case errors.Is(err, fsops.ErrNotRegular):
+		status = http.StatusBadRequest
+	case errors.Is(err, os.ErrNotExist):
+		status = http.StatusNotFound
+	case errors.Is(err, os.ErrPermission):
+		status = http.StatusForbidden
+	}
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

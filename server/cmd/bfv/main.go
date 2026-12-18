@@ -2,6 +2,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/server"
+	"github.com/chinmayghule/browser-file-viewer/server/internal/watch"
 )
 
 func main() {
@@ -45,8 +48,21 @@ func main() {
 		openBrowser(url)
 	}
 
-	srv := &http.Server{Handler: server.New(root, token).Handler()}
-	log.Fatal(srv.Serve(ln))
+	srv := server.New(root, token)
+	watcher, err := watch.New(root.Path(), func(events []watch.Event) {
+		data, err := json.Marshal(map[string]any{"type": "fs", "events": events})
+		if err != nil {
+			return
+		}
+		srv.Hub().Broadcast(context.Background(), data)
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer watcher.Close()
+
+	httpSrv := &http.Server{Handler: srv.Handler()}
+	log.Fatal(httpSrv.Serve(ln))
 }
 
 func openBrowser(url string) {

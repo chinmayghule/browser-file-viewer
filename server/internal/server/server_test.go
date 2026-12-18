@@ -167,6 +167,93 @@ func TestSearchEndpoint(t *testing.T) {
 	}
 }
 
+func TestRawEndpoint(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	content := "0123456789"
+	if err := os.WriteFile(filepath.Join(dir, "data.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do(t, h, "GET", "/api/raw?path=data.txt", "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("full = %d, want 200", w.Code)
+	}
+	if w.Body.String() != content {
+		t.Fatalf("full body = %q, want %q", w.Body.String(), content)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("content type = %q, want text/plain", ct)
+	}
+	if cd := w.Header().Get("Content-Disposition"); cd != "inline" {
+		t.Fatalf("content disposition = %q, want inline", cd)
+	}
+
+	w = do(t, h, "GET", "/api/raw?path=data.txt", "", func(r *http.Request) {
+		auth(r)
+		r.Header.Set("Range", "bytes=2-5")
+	})
+	if w.Code != http.StatusPartialContent {
+		t.Fatalf("range = %d, want 206", w.Code)
+	}
+	if w.Body.String() != "2345" {
+		t.Fatalf("range body = %q, want 2345", w.Body.String())
+	}
+	if cr := w.Header().Get("Content-Range"); cr != "bytes 2-5/10" {
+		t.Fatalf("content range = %q", cr)
+	}
+
+	// Binary content and an unknown extension: the type is sniffed.
+	png := []byte("\x89PNG\r\n\x1a\nrest-of-the-file")
+	if err := os.WriteFile(filepath.Join(dir, "image"), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w = do(t, h, "GET", "/api/raw?path=image", "", auth)
+	if w.Code != http.StatusOK || w.Body.String() != string(png) {
+		t.Fatalf("sniffed = %d %q", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("sniffed content type = %q, want image/png", ct)
+	}
+
+	// Extension-based type wins when known.
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, h, "GET", "/api/raw?path=pic.png", "", auth); w.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("extension content type = %q, want image/png", w.Header().Get("Content-Type"))
+	}
+}
+
+func TestRawEndpointErrors(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		target string
+		mod    func(*http.Request)
+		want   int
+	}{
+		{"missing path", "/api/raw", auth, http.StatusBadRequest},
+		{"missing file", "/api/raw?path=nope.txt", auth, http.StatusNotFound},
+		{"escape", "/api/raw?path=../etc/passwd", auth, http.StatusBadRequest},
+		{"directory", "/api/raw?path=sub", auth, http.StatusBadRequest},
+		{"no token", "/api/raw?path=sub", nil, http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		if w := do(t, h, "GET", c.target, "", c.mod); w.Code != c.want {
+			t.Errorf("%s = %d, want %d", c.name, w.Code, c.want)
+		}
+	}
+}
+
 func TestFileErrors(t *testing.T) {
 	s, dir := newTestServer(t)
 	h := s.Handler()

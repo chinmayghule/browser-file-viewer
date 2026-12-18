@@ -2,6 +2,7 @@ package fsops
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,6 +113,34 @@ func TestReadCapsAndRejectsBinary(t *testing.T) {
 
 	if _, err := r.Read(""); !errors.Is(err, ErrNotRegular) {
 		t.Fatalf("Read dir = %v, want ErrNotRegular", err)
+	}
+}
+
+func TestOpenStreamsRegularFilesOnly(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "a.txt", "hello")
+
+	f, info, err := r.Open("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if info.Name() != "a.txt" || info.Size() != 5 {
+		t.Fatalf("info = %v, want a.txt of size 5", info)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("streamed = %q, %v", data, err)
+	}
+
+	if _, _, err := r.Open(""); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("Open(dir) = %v, want ErrNotRegular", err)
+	}
+	if _, _, err := r.Open("nope.txt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Open(missing) = %v, want ErrNotExist", err)
+	}
+	if _, _, err := r.Open("../outside.txt"); !errors.Is(err, ErrEscape) {
+		t.Fatalf("Open(escape) = %v, want ErrEscape", err)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -55,6 +56,7 @@ func New(root *fsops.Root, token string) *Server {
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	s.mux.HandleFunc("GET /api/raw", s.handleRaw)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
@@ -155,6 +157,41 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data)
+}
+
+// handleRaw streams a file with Range support for images, PDFs and files too
+// large or too binary for the editor endpoint.
+func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing path"})
+		return
+	}
+	f, info, err := s.root.Open(path)
+	if err != nil {
+		s.fsError(w, err)
+		return
+	}
+	defer f.Close()
+
+	ct := mime.TypeByExtension(filepath.Ext(path))
+	if ct == "" {
+		probe := make([]byte, 512)
+		n, err := io.ReadFull(f, probe)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			s.fsError(w, err)
+			return
+		}
+		ct = http.DetectContentType(probe[:n])
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			s.fsError(w, err)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
 func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {

@@ -177,6 +177,31 @@ func (r *Root) Read(rel string) ([]byte, error) {
 	return data, nil
 }
 
+// Open resolves rel and opens it for streaming. It returns the open file and
+// its stat info; the caller owns the file and must close it. Directories,
+// devices and other non-regular files are rejected. Unlike Read, no size cap
+// and no binary check apply: this is the raw escape hatch.
+func (r *Root) Open(rel string) (*os.File, os.FileInfo, error) {
+	abs, err := r.Resolve(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, ErrNotRegular
+	}
+	return f, info, nil
+}
+
 // Save writes content atomically: a temp file in the same directory, fsync,
 // rename over the target, then a best-effort directory fsync. The original file
 // mode is preserved; on any error the original file is untouched.

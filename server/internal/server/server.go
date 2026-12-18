@@ -37,17 +37,22 @@ type Server struct {
 	root  *fsops.Root
 	token string
 	mux   *http.ServeMux
+	hub   *Hub
 }
 
 // New builds the API for root, authenticated by token.
 func New(root *fsops.Root, token string) *Server {
-	s := &Server{root: root, token: token, mux: http.NewServeMux()}
+	s := &Server{root: root, token: token, mux: http.NewServeMux(), hub: NewHub()}
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	s.mux.HandleFunc("GET /ws", s.handleWS)
 	s.mux.Handle("/", assets.Handler())
 	return s
 }
+
+// Hub returns the WebSocket fan-out hub (watcher and LSP feed it).
+func (s *Server) Hub() *Hub { return s.hub }
 
 // Handler returns the secured HTTP handler.
 func (s *Server) Handler() http.Handler {

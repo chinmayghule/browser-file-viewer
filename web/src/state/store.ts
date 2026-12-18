@@ -45,6 +45,28 @@ export const store = state
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
 
+const SESSION_KEY = 'bfv-session'
+
+/** What survives a reload: no file contents, only what to reopen. */
+type Session = {
+  root: string
+  tabs: { path: string; mode: Tab['mode'] }[]
+  active: string | null
+  expanded: string[]
+}
+
+function readSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    return raw ? (JSON.parse(raw) as Session) : null
+  } catch {
+    return null
+  }
+}
+
+// Captured before any effect can persist an empty state over it.
+const initialSession = readSession()
+
 /** Markdown files open rendered by default. */
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
 
@@ -68,6 +90,50 @@ export const actions = {
     } catch (err) {
       update({ status: `info failed: ${(err as Error).message}` })
     }
+  },
+
+  /** Writes the reopenable parts of the state (tabs, modes, active, expanded). */
+  persistSession(): void {
+    try {
+      const session: Session = {
+        root: state.rootPath,
+        tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode })),
+        active: state.active,
+        expanded: Object.keys(state.expanded).filter((p) => state.expanded[p]),
+      }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    } catch {
+      // storage full or unavailable: losing the session is fine
+    }
+  },
+
+  /** Reopens the previous session's tabs when it was for the same root. */
+  async restoreSession(): Promise<void> {
+    const session = initialSession
+    if (!session || session.root !== state.rootPath) return
+    for (const dir of session.expanded) {
+      if (state.expanded[dir]) continue
+      setState((s) => {
+        s.expanded[dir] = true
+      })
+      await actions.loadDir(dir)
+    }
+    // Store updates apply in batches, so don't trust state.tabs right after a
+    // push: track what is (or will be) open locally.
+    const known = new Set(state.tabs.map((t) => t.path))
+    for (const { path, mode } of session.tabs) {
+      if (known.has(path)) continue
+      try {
+        const doc = await api.read(path)
+        known.add(path)
+        setState((s) => {
+          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false })
+        })
+      } catch {
+        // deleted since the last session
+      }
+    }
+    if (session.active && known.has(session.active)) update({ active: session.active })
   },
 
   async loadDir(path: string): Promise<void> {

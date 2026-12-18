@@ -13,7 +13,7 @@ export default function App() {
     () => true,
     () => {
       void actions.loadDir('')
-      void actions.loadInfo()
+      void actions.loadInfo().then(() => actions.restoreSession())
       const onKey = (e: KeyboardEvent) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
           e.preventDefault()
@@ -27,6 +27,19 @@ export default function App() {
         stop()
       }
     },
+  )
+
+  // Persist the reopenable session whenever tabs, modes, active file or
+  // expanded dirs change. The compute phase only reads, to track them.
+  createEffect(
+    () =>
+      JSON.stringify({
+        root: store.rootPath,
+        tabs: store.tabs.map((t) => [t.path, t.mode]),
+        active: store.active,
+        expanded: Object.keys(store.expanded).filter((p) => store.expanded[p]),
+      }),
+    () => actions.persistSession(),
   )
 
   const activeTab = () => store.tabs.find((t) => t.path === store.active)

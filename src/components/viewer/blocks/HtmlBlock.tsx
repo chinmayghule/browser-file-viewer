@@ -1,17 +1,12 @@
-import { Block } from './Block';
-
-const LABEL_HTML = 'HTML';
-
 interface HtmlBlockProps {
   /** Sanitized HTML from the markdown parser. */
   html: string;
 }
 
-/** Raw HTML block from markdown, already sanitized. */
+/**
+ * Ordinary markdown content (paragraphs, lists, headings). No chrome: the
+ * surrounding prose styles handle spacing and typography.
+ */
 export function HtmlBlock({ html }: HtmlBlockProps) {
-  return (
-    <Block label={LABEL_HTML} contentClassName="w-full">
-      <div className="p-3 text-sm" dangerouslySetInnerHTML={{ __html: html }} />
-    </Block>
-  );
+  return <div dangerouslySetInnerHTML={{ __html: html }} />;
 }

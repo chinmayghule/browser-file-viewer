@@ -21,7 +21,7 @@ verification. History stays at the bottom, one line per shipped pass.
       fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; search's
       background walk is now capped at 200 directories per query and yields between
       loads. Firefox still unverified.)
-- [x] 8 LSP for TS/JS in a worker, lazy-loaded.
+- [x] 8 LSP for TS/JS in a worker, lazy-loaded, switchable off in settings.
 - [x] 9 Markdown block component: tables, top+bottom sticky scrollbars, fullscreen,
       wrap, mermaid, SVG, zoom/pan in fullscreen. (Code blocks highlight with hljs;
       LSP applies to opened files.)

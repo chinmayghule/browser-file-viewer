@@ -35,13 +35,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FileIcon } from '../FileIcon';
+import { matchingEntries } from '../../lib/tree';
 import type { FileNode } from '../../lib/types';
 import { useViewerStore } from '../../state/store';
 
 export interface FileTreeProps {
   tree: FileNode;
-  /** While searching, matching branches are force-expanded. */
-  searching?: boolean;
+  /** Non-empty turns the tree into a flat, VS Code-like search result list. */
+  searchQuery?: string;
 }
 
 /** One row's height, shared by the row style and the windowing math. */
@@ -209,7 +210,7 @@ function Row({
   );
 }
 
-export function FileTree({ tree, searching = false }: FileTreeProps) {
+export function FileTree({ tree, searchQuery = '' }: FileTreeProps) {
   const items = useMemo(() => toItems(tree), [tree]);
   const directories = useMemo(() => {
     const into = new Set<string>();
@@ -218,13 +219,14 @@ export function FileTree({ tree, searching = false }: FileTreeProps) {
   }, [tree]);
 
   const [expanded, setExpanded] = useState<string[]>([]);
-  const expandedValues = useMemo(
-    () => (searching ? [...directories] : expanded),
-    [searching, directories, expanded],
-  );
   const rows = useMemo(
-    () => visibleTreeRows(items, expandedValues),
-    [items, expandedValues],
+    () => visibleTreeRows(items, expanded),
+    [items, expanded],
+  );
+  // While searching the tree becomes a flat, VS Code-like result list.
+  const flatMatches = useMemo(
+    () => (searchQuery.trim() ? matchingEntries(tree, searchQuery) : null),
+    [tree, searchQuery],
   );
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -309,7 +311,8 @@ export function FileTree({ tree, searching = false }: FileTreeProps) {
 
   const maxScrollTop = Math.max(
     0,
-    rows.length * FILE_TREE_ROW_HEIGHT - viewportHeight,
+    (flatMatches ? flatMatches.length : rows.length) * FILE_TREE_ROW_HEIGHT -
+      viewportHeight,
   );
   const offset = Math.min(scrollTop, maxScrollTop);
   const firstRow = Math.max(
@@ -317,9 +320,77 @@ export function FileTree({ tree, searching = false }: FileTreeProps) {
     Math.floor(offset / FILE_TREE_ROW_HEIGHT) - OVERSCAN_ROWS,
   );
   const lastRow = Math.min(
-    rows.length,
+    flatMatches ? flatMatches.length : rows.length,
     Math.ceil((offset + viewportHeight) / FILE_TREE_ROW_HEIGHT) + OVERSCAN_ROWS,
   );
+
+  if (flatMatches) {
+    return (
+      <div
+        ref={scrollerRef}
+        className="h-full overflow-auto"
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+      >
+        {flatMatches.length === 0 ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            No matching files.
+          </p>
+        ) : (
+          <div
+            className="relative"
+            style={{ height: flatMatches.length * FILE_TREE_ROW_HEIGHT }}
+          >
+            {flatMatches.slice(firstRow, lastRow).map((match, index) => {
+              const rowIndex = firstRow + index;
+              const content = (
+                <>
+                  {match.kind === 'directory' ? (
+                    <Folder
+                      className="size-3.5 shrink-0 text-icon-folder"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <FileIcon path={match.path} className="size-3.5 shrink-0" />
+                  )}
+                  <span className="shrink-0 font-medium">{match.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {parentOf(match.path)}
+                  </span>
+                </>
+              );
+              const className =
+                'absolute right-0 left-0 flex items-center gap-2 px-3 text-left text-xs';
+              const style = {
+                top: rowIndex * FILE_TREE_ROW_HEIGHT,
+                height: FILE_TREE_ROW_HEIGHT,
+              };
+              return match.kind === 'file' ? (
+                <button
+                  key={match.path}
+                  type="button"
+                  className={`${className} hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
+                  style={style}
+                  title={match.path}
+                  onClick={() => void openFile(match.path)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div
+                  key={match.path}
+                  className={`${className} text-muted-foreground`}
+                  style={style}
+                  title={match.path}
+                >
+                  {content}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const onDragStart = (event: DragStartEvent) => {
     const row = rows.find((entry) => entry.item.value === event.active.id);
@@ -361,10 +432,8 @@ export function FileTree({ tree, searching = false }: FileTreeProps) {
             items={items}
             mode="none"
             current={activePath ?? undefined}
-            expanded={expandedValues}
-            onExpandedChange={(next) => {
-              if (!searching) setExpanded(next);
-            }}
+            expanded={expanded}
+            onExpandedChange={setExpanded}
             onAction={(value) => {
               if (!directories.has(value)) void openFile(value);
             }}

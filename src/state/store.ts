@@ -2,11 +2,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   addRecentProject,
+  addSnapshotRecentProject,
   getRecentProject,
   listRecentProjects,
   removeRecentProject,
   requestProjectAccess,
   updateRecentProjectSession,
+  type ProjectSession,
 } from '../lib/recentProjects';
 import {
   listDirectory,
@@ -102,9 +104,11 @@ interface ViewerState {
   recentProjectId: string | null;
   /** True while a saved session is being reopened; saves must not clobber it. */
   restoringSession: boolean;
+  /** Session waiting for the user to re-pick a snapshot project's folder. */
+  pendingSnapshotRestore: { name: string; session?: ProjectSession } | null;
 
   openProject: () => Promise<void>;
-  openProjectSnapshot: (files: FileList | File[]) => void;
+  openProjectSnapshot: (files: FileList | File[]) => Promise<void>;
   openProjectHandle: (
     handle: FileSystemDirectoryHandle,
     recentId?: string,
@@ -112,8 +116,11 @@ interface ViewerState {
   restoreSession: (id: string) => Promise<void>;
   saveSession: () => void;
   revealPath: (path: string) => Promise<void>;
+  reloadFile: (path?: string) => Promise<void>;
+  reloadProject: () => Promise<void>;
   loadRecentProjects: () => Promise<void>;
   openRecentProject: (id: string) => Promise<void>;
+  prepareSnapshotRestore: (id: string) => void;
   forgetRecentProject: (id: string) => Promise<void>;
   closeProject: () => void;
   loadDirectory: (path: string) => Promise<void>;
@@ -185,6 +192,7 @@ export const useViewerStore = create<ViewerState>()(
       recentProjects: [],
       recentProjectId: null,
       restoringSession: false,
+      pendingSnapshotRestore: null,
 
       openProject: async () => {
         try {
@@ -301,6 +309,49 @@ export const useViewerStore = create<ViewerState>()(
         }
       },
 
+      reloadFile: async (path) => {
+        const { project, activePath } = get();
+        const target = path ?? activePath;
+        if (!project || !target) return;
+        try {
+          const text = await readFileText(project, target);
+          set((state) => ({
+            contents: { ...state.contents, [target]: text },
+            error: null,
+          }));
+        } catch (error) {
+          set({ error: errorMessage(error) });
+        }
+      },
+
+      reloadProject: async () => {
+        const { project } = get();
+        if (!project) return;
+        try {
+          set({ loading: true, error: null });
+          if (project.mode === 'handle' && project.root) {
+            const rootName = get().tree?.name ?? project.name;
+            set({
+              tree: { name: rootName, path: '', kind: 'directory', children: [] },
+              project: {
+                ...project,
+                files: new Map(),
+                loadedDirectories: new Set(),
+              },
+            });
+            await get().loadDirectory('');
+          }
+          const paths = get().tabs.map((tab) => tab.path);
+          for (const path of paths) {
+            await get().revealPath(path);
+            await get().reloadFile(path);
+          }
+          set({ loading: false });
+        } catch (error) {
+          set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
       loadRecentProjects: async () => {
         try {
           set({ recentProjects: await listRecentProjects() });
@@ -311,7 +362,7 @@ export const useViewerStore = create<ViewerState>()(
 
       openRecentProject: async (id) => {
         const recent = get().recentProjects.find((entry) => entry.id === id);
-        if (!recent) return;
+        if (!recent?.handle) return;
         try {
           set({ loading: true, error: null });
           if (!(await requestProjectAccess(recent.handle))) {
@@ -322,6 +373,15 @@ export const useViewerStore = create<ViewerState>()(
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }
+      },
+
+      prepareSnapshotRestore: (id) => {
+        const recent = get().recentProjects.find((entry) => entry.id === id);
+        set({
+          pendingSnapshotRestore: recent
+            ? { name: recent.name, session: recent.session }
+            : null,
+        });
       },
 
       forgetRecentProject: async (id) => {
@@ -394,10 +454,48 @@ export const useViewerStore = create<ViewerState>()(
         }
       },
 
-      openProjectSnapshot: (files) => {
+      openProjectSnapshot: async (files) => {
         try {
           const project = openProjectFromFiles(files);
           set(projectState(project));
+          const pending = get().pendingSnapshotRestore;
+          set({ pendingSnapshotRestore: null, restoringSession: true });
+          try {
+            let recentId: string | null = null;
+            try {
+              const recent = await addSnapshotRecentProject(project.name);
+              recentId = recent?.id ?? null;
+            } catch {
+              // Recents are best-effort.
+            }
+            set({ recentProjectId: recentId });
+            if (pending && pending.name === project.name && pending.session) {
+              const tabs: OpenTab[] = [];
+              const contents: Record<string, string> = {};
+              for (const saved of pending.session.tabs) {
+                const entry = project.files.get(saved.path);
+                if (!entry?.file) continue;
+                try {
+                  contents[saved.path] = await entry.file.text();
+                  tabs.push({
+                    path: saved.path,
+                    name: saved.path.split('/').pop() ?? saved.path,
+                    mode: saved.mode,
+                  });
+                } catch {
+                  // Skip files that cannot be read again.
+                }
+              }
+              const activePath =
+                pending.session.activePath &&
+                tabs.some((tab) => tab.path === pending.session?.activePath)
+                  ? pending.session.activePath
+                  : (tabs[0]?.path ?? null);
+              set({ tabs, contents, activePath });
+            }
+          } finally {
+            set({ restoringSession: false });
+          }
         } catch (error) {
           set({ error: errorMessage(error) });
         }

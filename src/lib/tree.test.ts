@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, filterTree, insertChildren, moveTreeNode, renameTreeNode } from './tree';
+import { buildTree, filterTree, insertChildren, matchingEntries, moveTreeNode, renameTreeNode } from './tree';
 import type { FileNode, ProjectFile } from './types';
 
 function file(path: string): ProjectFile {
@@ -215,5 +215,30 @@ describe('renameTreeNode', () => {
     const root = buildTree('demo', [file('a.txt')]);
 
     expect(renameTreeNode(root, 'missing', 'x', 'x')).toBe(root);
+  });
+});
+
+describe('matchingEntries', () => {
+  it('lists matching nodes flat, files and directories, sorted by path', () => {
+    const root = buildTree('demo', [
+      file('src/auth/login.ts'),
+      file('src/auth/session.ts'),
+      file('src/catalog/products.ts'),
+      file('docs/auth.md'),
+    ]);
+
+    const found = matchingEntries(root, 'auth');
+
+    expect(found.map((entry) => [entry.path, entry.kind])).toEqual([
+      ['docs/auth.md', 'file'],
+      ['src/auth', 'directory'],
+      ['src/auth/login.ts', 'file'],
+      ['src/auth/session.ts', 'file'],
+    ]);
+  });
+
+  it('returns nothing for an empty query', () => {
+    const root = buildTree('demo', [file('a.txt')]);
+    expect(matchingEntries(root, '  ')).toEqual([]);
   });
 });

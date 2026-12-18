@@ -30,7 +30,8 @@ export interface ProjectSession {
 export interface RecentProject {
   id: string;
   name: string;
-  handle: FileSystemDirectoryHandle;
+  /** Absent for snapshot projects (Firefox/Safari), which have no handle. */
+  handle?: FileSystemDirectoryHandle;
   openedAt: number;
   session?: ProjectSession;
 }
@@ -122,7 +123,7 @@ export async function addRecentProject(
     const existing = await readAll(db);
     let record: RecentProject | undefined;
     for (const candidate of existing) {
-      if (await sameEntry(candidate.handle, handle)) {
+      if (candidate.handle && (await sameEntry(candidate.handle, handle))) {
         record = candidate;
         break;
       }
@@ -142,6 +143,33 @@ export async function addRecentProject(
     for (const entry of stale) {
       await write(db, 'readwrite', (store) => store.delete(entry.id));
     }
+    writeLastProjectId(next.id);
+    return next;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Remember a snapshot project (no directory handle exists outside Chromium).
+ * Matching is by folder name; its session restores when the same folder is
+ * picked again.
+ */
+export async function addSnapshotRecentProject(
+  name: string,
+): Promise<RecentProject | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openDatabase();
+  try {
+    const existing = await readAll(db);
+    const record = existing.find((entry) => !entry.handle && entry.name === name);
+    const next: RecentProject = {
+      id: record?.id ?? crypto.randomUUID(),
+      name,
+      openedAt: Date.now(),
+      session: record?.session,
+    };
+    await write(db, 'readwrite', (store) => store.put(next));
     writeLastProjectId(next.id);
     return next;
   } finally {
@@ -207,8 +235,9 @@ export function clearLastProjectId(): void {
 
 /** Whether the browser already trusts this handle (no prompt needed). */
 export async function hasProjectPermission(
-  handle: FileSystemDirectoryHandle,
+  handle: FileSystemDirectoryHandle | undefined,
 ): Promise<boolean> {
+  if (!handle) return false;
   const capable = handle as PermissionCapableHandle;
   if (typeof capable.queryPermission !== 'function') return false;
   try {

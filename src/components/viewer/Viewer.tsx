@@ -1,5 +1,6 @@
 import type { ViewerProps } from '../../lib/types';
 import { isBinaryPath, isMarkdownPath, languageForPath } from '../../lib/highlight';
+import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CodeView } from './CodeView';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -16,6 +17,7 @@ export function Viewer({
   onZoomOut,
   onZoomChange,
   onToggleMode,
+  onReloadFile,
 }: ViewerProps) {
   const markdown = isMarkdownPath(path);
   const binary = isBinaryPath(path);
@@ -36,6 +38,15 @@ export function Viewer({
           onZoomOut={onZoomOut}
           onZoomChange={onZoomChange}
         />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Reload file from disk"
+          title="Reload file from disk"
+          onClick={onReloadFile}
+        >
+          <RotateCcw aria-hidden="true" />
+        </Button>
         {markdown && (
           <Button
             variant={mode === 'preview' ? 'secondary' : 'outline'}

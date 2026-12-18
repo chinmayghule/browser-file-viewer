@@ -83,4 +83,5 @@ export interface ViewerProps {
   onZoomOut: () => void;
   onZoomChange: (zoom: number) => void;
   onToggleMode: () => void;
+  onReloadFile: () => void;
 }

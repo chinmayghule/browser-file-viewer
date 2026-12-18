@@ -87,6 +87,30 @@ export function filterTree(root: FileNode, query: string): FileNode | null {
   return filterNode(root, needle);
 }
 
+export interface TreeMatch {
+  name: string;
+  path: string;
+  kind: 'file' | 'directory';
+}
+
+/**
+ * Flat list of every node whose name or path matches, for a VS Code-like
+ * search result list instead of a fully expanded tree.
+ */
+export function matchingEntries(root: FileNode, query: string): TreeMatch[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const found: TreeMatch[] = [];
+  const walk = (node: FileNode) => {
+    if (node.path && matches(node, needle)) {
+      found.push({ name: node.name, path: node.path, kind: node.kind });
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(root);
+  return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 function mergeChildren(node: FileNode, children: FileNode[]): FileNode {
   const byPath = new Map(
     (node.children ?? []).map((child) => [child.path, child]),

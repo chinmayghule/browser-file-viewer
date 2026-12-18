@@ -17,6 +17,7 @@ function props(overrides: Partial<ViewerProps> = {}): ViewerProps {
     onZoomOut: vi.fn(),
     onZoomChange: vi.fn(),
     onToggleMode: vi.fn(),
+    onReloadFile: vi.fn(),
     ...overrides,
   };
 }

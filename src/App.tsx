@@ -130,6 +130,7 @@ export function App() {
   const bumpFileZoom = useViewerStore((state) => state.bumpFileZoom);
   const resetFileZoom = useViewerStore((state) => state.resetFileZoom);
   const setFileZoom = useViewerStore((state) => state.setFileZoom);
+  const reloadFile = useViewerStore((state) => state.reloadFile);
   const closeTab = useViewerStore((state) => state.closeTab);
   const openProject = useViewerStore((state) => state.openProject);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -262,6 +263,7 @@ export function App() {
                   onZoomOut={() => bumpFileZoom(activeTab.path, -FILE_ZOOM_STEP)}
                   onZoomChange={(zoom) => setFileZoom(activeTab.path, zoom)}
                   onToggleMode={() => toggleMode(activeTab.path)}
+                  onReloadFile={() => void reloadFile(activeTab.path)}
                 />
               ) : (
                 <EmptyState />

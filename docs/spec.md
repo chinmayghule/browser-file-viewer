@@ -26,9 +26,10 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 - [x] FR11 Markdown opens in preview; the toolbar toggles preview and raw.
 - [x] FR12 Markdown is sanitized; fenced code is highlighted.
-- [ ] FR13 Markdown blocks (table, code, mermaid, svg) get block chrome: scrollbars on
+- [x] FR13 Markdown blocks (table, code, mermaid, svg) get block chrome: scrollbars on
       top and bottom while overflowing (sticky at the viewport edges), word-wrap toggle
-      for code, fullscreen overlay, zoom/pan in fullscreen for mermaid and svg.
+      for code, copy button for code, fullscreen overlay, zoom/pan in fullscreen for
+      mermaid and svg. Ordinary prose is not wrapped in chrome.
 - [ ] FR14 Mermaid diagrams render lazily; inline SVG renders safely.
 - [x] FR15 Code view: highlighting, line numbers, optional wrap, plain-text fallback.
 - [x] FR16 Binary files are not previewed; a clear note is shown instead.

@@ -167,14 +167,11 @@ describe('FileTree', () => {
     expect(moveEntry).toHaveBeenCalledWith('src', '', 'app');
   });
 
-  it('force-expands matching branches while searching', () => {
-    render(<FileTree tree={tree} searching />);
+  it('lists matching files flat while searching', () => {
+    render(<FileTree tree={tree} searchQuery="app" />);
 
-    expect(screen.getByRole('treeitem', { name: 'app.ts' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'src' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: /app\.ts/ })).toBeInTheDocument();
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument();
   });
 
   it('loads a directory once when it expands', async () => {

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { FolderOpen, Search, Settings, X } from 'lucide-react';
+import { FolderOpen, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { supportsDirectoryPicker } from '../../lib/fs';
-import { filterTree, firstUnloadedDirectory } from '../../lib/tree';
+import { firstUnloadedDirectory } from '../../lib/tree';
 import { useViewerStore } from '../../state/store';
 import { FileTree } from './FileTree';
 
@@ -23,17 +23,12 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const openProject = useViewerStore((state) => state.openProject);
   const openProjectSnapshot = useViewerStore((state) => state.openProjectSnapshot);
   const closeProject = useViewerStore((state) => state.closeProject);
+  const reloadProject = useViewerStore((state) => state.reloadProject);
   const setError = useViewerStore((state) => state.setError);
 
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const filteredTree = useMemo(() => {
-    if (!tree) return null;
-    if (!query.trim()) return tree;
-    return filterTree(tree, query);
-  }, [tree, query]);
 
   // Searching must see unloaded folders too: walk the project lazily while
   // a query is active, cancelling when the query changes or clears.
@@ -119,6 +114,16 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         <Button
           variant="ghost"
           size="icon-xs"
+          aria-label="Reload project"
+          title="Reload project"
+          onClick={() => void reloadProject}
+          disabled={!project}
+        >
+          <RefreshCw />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
           aria-label="Close project"
           title="Close project"
           onClick={closeProject}
@@ -183,8 +188,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
       )}
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        {filteredTree ? (
-          <FileTree tree={filteredTree} searching={Boolean(query.trim())} />
+        {tree ? (
+          <FileTree tree={tree} searchQuery={query} />
         ) : (
           <p className="px-3 py-2 text-xs text-muted-foreground">
             {query.trim()

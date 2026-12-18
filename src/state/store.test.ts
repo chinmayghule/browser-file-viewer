@@ -332,6 +332,91 @@ describe('session restore', () => {
     expect(state.contents['src/a.ts']).toBe('const a = 1;');
     expect(state.contents['b.md']).toBe('# b');
   });
+
+  it('restores a snapshot session when the same folder is picked again', async () => {
+    const files = [
+      makeFile('# one', 'demo.md', 'work/demo.md'),
+      makeFile('# two', 'second.md', 'work/second.md'),
+    ];
+    await useViewerStore.getState().openProjectSnapshot(files);
+    expect(useViewerStore.getState().project?.name).toBe('work');
+    const recentId = useViewerStore.getState().recentProjectId;
+    expect(recentId).not.toBeNull();
+
+    await useViewerStore.getState().openFile('demo.md');
+    await useViewerStore.getState().openFile('second.md');
+    useViewerStore.getState().setMode('demo.md', 'code');
+    useViewerStore.getState().saveSession();
+    await vi.waitFor(async () => {
+      const record = await getRecentProject(recentId as string);
+      expect(record?.session?.tabs).toHaveLength(2);
+    });
+
+    // A reload keeps IndexedDB but drops in-memory state (no handle exists).
+    useViewerStore.setState({
+      project: null,
+      tree: null,
+      tabs: [],
+      activePath: null,
+      contents: {},
+      recentProjectId: null,
+      recentProjects: [],
+      pendingSnapshotRestore: null,
+    });
+    await useViewerStore.getState().loadRecentProjects();
+    const recent = useViewerStore
+      .getState()
+      .recentProjects.find((entry) => entry.name === 'work');
+    expect(recent?.handle).toBeUndefined();
+
+    useViewerStore.getState().prepareSnapshotRestore(recent?.id as string);
+    await useViewerStore.getState().openProjectSnapshot(files);
+
+    const state = useViewerStore.getState();
+    expect(state.tabs.map(({ path, mode }) => [path, mode])).toEqual([
+      ['demo.md', 'code'],
+      ['second.md', 'preview'],
+    ]);
+    expect(state.activePath).toBe('second.md');
+    expect(state.contents['demo.md']).toBe('# one');
+  });
+});
+
+describe('reload actions', () => {
+  beforeEach(resetStore);
+
+  it('reloads an open file from disk', async () => {
+    const root = new FakeDirectoryHandle('demo');
+    const file = root.addFile('a.txt', 'first');
+    await useViewerStore
+      .getState()
+      .openProjectHandle(root as unknown as FileSystemDirectoryHandle);
+    await useViewerStore.getState().openFile('a.txt');
+    expect(useViewerStore.getState().contents['a.txt']).toBe('first');
+
+    // Same handle, new bytes on disk - like editing the file in another app.
+    file.content = new TextEncoder().encode('second');
+    await useViewerStore.getState().reloadFile('a.txt');
+    expect(useViewerStore.getState().contents['a.txt']).toBe('second');
+  });
+
+  it('reloads the project tree and keeps open tabs', async () => {
+    const root = new FakeDirectoryHandle('demo');
+    root.addFile('a.txt', 'first');
+    await useViewerStore
+      .getState()
+      .openProjectHandle(root as unknown as FileSystemDirectoryHandle);
+    await useViewerStore.getState().openFile('a.txt');
+
+    root.addFile('b.txt', 'new file');
+    await useViewerStore.getState().reloadProject();
+
+    const state = useViewerStore.getState();
+    expect(state.error).toBeNull();
+    expect(state.tree?.children?.map((node) => node.name)).toEqual(['a.txt', 'b.txt']);
+    expect(state.tabs.map((tab) => tab.path)).toEqual(['a.txt']);
+    expect(state.contents['a.txt']).toBe('first');
+  });
 });
 
 describe('moveEntry', () => {

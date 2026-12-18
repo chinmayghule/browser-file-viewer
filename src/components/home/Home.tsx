@@ -45,6 +45,9 @@ export function Home({ onOpenSettings }: HomeProps) {
   const forgetRecentProject = useViewerStore((state) => state.forgetRecentProject);
   const openProject = useViewerStore((state) => state.openProject);
   const openProjectSnapshot = useViewerStore((state) => state.openProjectSnapshot);
+  const prepareSnapshotRestore = useViewerStore(
+    (state) => state.prepareSnapshotRestore,
+  );
   const loading = useViewerStore((state) => state.loading);
   const error = useViewerStore((state) => state.error);
   const setError = useViewerStore((state) => state.setError);
@@ -75,8 +78,21 @@ export function Home({ onOpenSettings }: HomeProps) {
 
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
-    if (files && files.length > 0) openProjectSnapshot(files);
+    if (files && files.length > 0) void openProjectSnapshot(files);
     event.target.value = '';
+  };
+
+  /**
+   * Handle-backed projects reopen directly; snapshot projects (Firefox,
+   * Safari) need the folder picked again, then their session is restored.
+   */
+  const openRecent = (entry: { id: string; handle?: FileSystemDirectoryHandle }) => {
+    if (entry.handle) {
+      void openRecentProject(entry.id);
+    } else {
+      prepareSnapshotRestore(entry.id);
+      fileInputRef.current?.click();
+    }
   };
 
   return (
@@ -96,7 +112,7 @@ export function Home({ onOpenSettings }: HomeProps) {
             type="button"
             className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
             disabled={loading}
-            onClick={() => void openRecentProject(resumeTarget.id)}
+            onClick={() => openRecent(resumeTarget)}
           >
             <PlayCircle
               className="size-5 shrink-0 text-icon-folder"
@@ -186,7 +202,7 @@ export function Home({ onOpenSettings }: HomeProps) {
                     className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     title={`Reopen ${entry.name}`}
                     disabled={loading}
-                    onClick={() => void openRecentProject(entry.id)}
+                    onClick={() => openRecent(entry)}
                   >
                     <FolderOpen className="size-4 shrink-0 text-icon-folder" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate font-medium">

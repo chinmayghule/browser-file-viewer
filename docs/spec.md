@@ -9,51 +9,58 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [ ] FR1 Run and bind: `bfv [project-dir]` serves on 127.0.0.1 only and prints the URL
       with a random per-session token; every request is token-checked (query or header,
       constant-time compare); the Host header must be loopback; the WebSocket upgrade
-      validates Origin.
-- [ ] FR2 Static app: the built frontend is embedded in the binary (`go:embed`); hashed
+      validates Origin. (Bind, token, Host check and constant-time compare done;
+      Origin validation on upgrade still to verify.)
+- [x] FR2 Static app: the built frontend is embedded in the binary (`go:embed`); hashed
       assets cache immutable, `index.html` no-cache.
-- [ ] FR3 Listing: one directory level per request (`os.ReadDir`), directories first
+- [x] FR3 Listing: one directory level per request (`os.ReadDir`), directories first
       then case-insensitive by name; no in-memory file cache.
 - [ ] FR4 Read: content streamed with `http.ServeContent` (Range, mtime); editor loads
-      are capped, binary and oversized files are refused with a clear reason.
-- [ ] FR5 Save: atomic - temp file in the same directory, fsync, rename, directory
+      are capped, binary and oversized files are refused with a clear reason. (Editor
+      read with cap and binary refusal done; raw streaming endpoint in progress.)
+- [x] FR5 Save: atomic - temp file in the same directory, fsync, rename, directory
       fsync - and the original permissions are preserved; a failed save leaves the
       original untouched.
-- [ ] FR6 Path safety: every requested path is cleaned and confined to the project
+- [x] FR6 Path safety: every requested path is cleaned and confined to the project
       root; NUL bytes, `..` escapes and symlink escapes are rejected.
-- [ ] FR7 Search: content search runs server-side, streams results, is cancelable and
+- [x] FR7 Search: content search runs server-side, streams results, is cancelable and
       skips `.git`, `node_modules`, `dist`, `build`.
-- [ ] FR8 Watch: recursive fsnotify (watches added per directory), debounced, pushed
+- [x] FR8 Watch: recursive fsnotify (watches added per directory), debounced, pushed
       over the WebSocket; same ignore list; overflow triggers a rescan.
 - [ ] FR9 LSP: language servers spawn lazily per file type, JSON-RPC stdio is bridged
       to the WebSocket, and an idle server is shut down and killed after a timeout.
+      (All implemented with tests; the idle shutdown is not yet verified live.)
 
 ## Web (Solid + CodeMirror 6)
 
 - [ ] FR10 Layout: sidebar tree, tab strip, editor pane, status bar; sidebar left or
-      right and resizable by dragging; both persist.
-- [ ] FR11 Tree: virtualized rows, lazy one-level loading, directories-first sort,
+      right and resizable by dragging; both persist. (Layout done; sidebar side and
+      drag-resize missing - width is set in settings.)
+- [x] FR11 Tree: virtualized rows, lazy one-level loading, directories-first sort,
       active file highlighted.
-- [ ] FR12 Tabs: open, activate, close (closing the active tab activates a neighbor),
+- [x] FR12 Tabs: open, activate, close (closing the active tab activates a neighbor),
       reorder by drag; order persists with the session.
-- [ ] FR13 Editing: one `EditorView` with a swapped `EditorState` per tab; Ctrl+S
+- [x] FR13 Editing: one `EditorView` with a swapped `EditorState` per tab; Ctrl+S
       saves; a dirty marker per tab; an external change never overwrites a dirty
       buffer silently.
-- [ ] FR14 Languages: syntax loads dynamically per file type (TS/JS, Go, Python,
+- [x] FR14 Languages: syntax loads dynamically per file type (TS/JS, Go, Python,
       Markdown, JSON at minimum); plain-text fallback.
 - [ ] FR15 LSP: diagnostics, hover and completion from the server bridge; can be
-      switched off in settings.
+      switched off in settings. (Working; the settings switch is not wired yet.)
 - [ ] FR16 Markdown: rendered preview toggles with raw; sanitized; block chrome for
-      code, tables, mermaid and SVG; mermaid renders lazily.
-- [ ] FR17 Search: a project search panel shows streamed server results and opens
+      code, tables, mermaid and SVG; mermaid renders lazily. (Preview, sanitizing,
+      mermaid done; block chrome in progress.)
+- [x] FR17 Search: a project search panel shows streamed server results and opens
       matches.
 - [ ] FR18 Comfort: themes light/dark/system, app zoom, per-file zoom, font family and
-      size, word wrap; all persisted.
-- [ ] FR19 Session: the last project and its open tabs (paths, order, active file,
+      size, word wrap; all persisted. (Theme, app zoom, font size done; per-file zoom,
+      font family and word wrap missing.)
+- [x] FR19 Session: the last project and its open tabs (paths, order, active file,
       modes) restore after a reload.
-- [ ] FR20 Status bar: path, language, cursor position, mode, dirty state.
+- [ ] FR20 Status bar: path, language, cursor position, mode, dirty state. (Path,
+      lines, mode and dirty done; language and cursor position missing.)
 - [ ] FR21 Keyboard: Ctrl+B sidebar, Ctrl+, settings, Ctrl+P search, Alt+W close tab,
-      Ctrl+S save.
+      Ctrl+S save. (Ctrl+, Ctrl+P and Ctrl+S done; Ctrl+B and Alt+W missing.)
 
 ## Non-functional
 

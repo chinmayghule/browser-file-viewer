@@ -44,7 +44,7 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       buffer silently.
 - [x] FR14 Languages: syntax loads dynamically per file type (TS/JS, Go, Python,
       Markdown, JSON at minimum); plain-text fallback.
-- [ ] FR15 LSP: diagnostics, hover and completion from the server bridge; can be
+- [x] FR15 LSP: diagnostics, hover and completion from the server bridge; can be
       switched off in settings.
 - [x] FR16 Markdown: rendered preview toggles with raw; sanitized; block chrome for
       code, tables, mermaid and SVG; mermaid renders lazily.

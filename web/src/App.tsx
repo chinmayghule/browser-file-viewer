@@ -4,6 +4,7 @@ import { Tabs } from './components/Tabs'
 import { Tree } from './components/Tree'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
+import { Search } from './components/Search'
 import { Show } from 'solid-js'
 
 export default function App() {
@@ -11,7 +12,18 @@ export default function App() {
     () => true,
     () => {
       void actions.loadDir('')
-      return actions.watch() // cleanup on dispose
+      const onKey = (e: KeyboardEvent) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+          e.preventDefault()
+          document.querySelector<HTMLInputElement>('.search-input')?.focus()
+        }
+      }
+      window.addEventListener('keydown', onKey)
+      const stop = actions.watch()
+      return () => {
+        window.removeEventListener('keydown', onKey)
+        stop()
+      }
     },
   )
 
@@ -20,6 +32,7 @@ export default function App() {
   return (
     <div class="app">
       <aside class="sidebar">
+        <Search />
         <Tree />
       </aside>
       <div class="work">

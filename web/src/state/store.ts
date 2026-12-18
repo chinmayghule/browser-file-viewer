@@ -1,7 +1,7 @@
 // All client state: the lazily loaded tree, open tabs and the active file.
 
 import { createStore } from 'solid-js'
-import { Api, type Entry, type FsEvent, takeToken } from '../lib/api'
+import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
 
 export type Tab = {
   path: string
@@ -17,6 +17,7 @@ type State = {
   tabs: Tab[]
   active: string | null
   status: string
+  searchResults: Match[]
 }
 
 const api = new Api(takeToken())
@@ -27,7 +28,10 @@ const [state, setState] = createStore<State>({
   tabs: [],
   active: null,
   status: '',
+  searchResults: [],
 })
+
+let searchAbort: AbortController | undefined
 
 export const store = state
 
@@ -146,6 +150,34 @@ export const actions = {
         })
       }
     }
+  },
+
+  /** Streams search results for query, canceling the previous stream. */
+  search(query: string): void {
+    searchAbort?.abort()
+    searchAbort = undefined
+    query = query.trim()
+    if (!query) {
+      update({ searchResults: [] })
+      return
+    }
+    const ctrl = new AbortController()
+    searchAbort = ctrl
+    update({ searchResults: [] })
+    void api
+      .search(
+        query,
+        (m) => {
+          if (ctrl.signal.aborted) return
+          setState((s) => {
+            s.searchResults.push(m)
+          })
+        },
+        ctrl.signal,
+      )
+      .catch(() => {
+        // aborted or connection closed
+      })
   },
 
   watch(): () => void {

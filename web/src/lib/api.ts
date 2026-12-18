@@ -10,6 +10,8 @@ export type Entry = {
 
 export type FsEvent = { path: string; op: string }
 
+export type Match = { path: string; line: number; text: string }
+
 export class ApiError extends Error {
   status: number
 
@@ -60,6 +62,28 @@ export class Api {
 
   async save(path: string, content: string): Promise<void> {
     await this.request(`/api/file?path=${encodeURIComponent(path)}`, { method: 'PUT', body: content })
+  }
+
+  /** Streams search matches as they arrive from the server. */
+  async search(query: string, onMatch: (m: Match) => void, signal?: AbortSignal): Promise<void> {
+    const res = await this.request(`/api/search?q=${encodeURIComponent(query)}`, { signal })
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let buf = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += value
+      let nl = buf.indexOf('\n')
+      while (nl >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (line) {
+          const parsed = JSON.parse(line)
+          if (!parsed.error) onMatch(parsed as Match)
+        }
+        nl = buf.indexOf('\n')
+      }
+    }
   }
 
   /** Opens the event socket; returns a closer. */

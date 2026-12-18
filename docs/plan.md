@@ -30,9 +30,10 @@ new one reaches parity, then delete it.
       (Layout, lazy tree, tabs, CM6 editor with per-tab state, dynamic languages and save
       are done and verified in Chrome and Firefox; virtualization, tab reorder and
       per-file read modes remain.)
-- [ ] P3 Search + watcher: server-side content search endpoint; fsnotify watcher pushed
+- [x] P3 Search + watcher: server-side content search endpoint; fsnotify watcher pushed
       over WebSocket (ignore .git/node_modules/dist/build); search panel and live tree
-      refresh. Push: `feat: search and live file watching`.
+      refresh. Push: `feat: search and live file watching`. (Server `35d1070`; web panel
+      streams NDJSON results and opens hits; live tree refresh verified in Chrome.)
 - [ ] P4 LSP: Go process manager (lazy spawn per file type, JSON-RPC stdio <-> WebSocket,
       idle kill) + frontend LSP client; diagnostics, hover, completion. Push per language.
 - [ ] P5 Markdown + mermaid: port the rendered preview, block chrome, lazy mermaid.

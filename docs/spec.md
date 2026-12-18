@@ -33,9 +33,8 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 ## Web (Solid + CodeMirror 6)
 
-- [ ] FR10 Layout: sidebar tree, tab strip, editor pane, status bar; sidebar left or
-      right and resizable by dragging; both persist. (Layout done; sidebar side and
-      drag-resize missing - width is set in settings.)
+- [x] FR10 Layout: sidebar tree, tab strip, editor pane, status bar; sidebar left or
+      right and resizable by dragging; both persist.
 - [x] FR11 Tree: virtualized rows, lazy one-level loading, directories-first sort,
       active file highlighted.
 - [x] FR12 Tabs: open, activate, close (closing the active tab activates a neighbor),
@@ -47,14 +46,12 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       Markdown, JSON at minimum); plain-text fallback.
 - [ ] FR15 LSP: diagnostics, hover and completion from the server bridge; can be
       switched off in settings.
-- [ ] FR16 Markdown: rendered preview toggles with raw; sanitized; block chrome for
-      code, tables, mermaid and SVG; mermaid renders lazily. (All pieces implemented;
-      the fullscreen viewer and copy buttons still need a browser smoke test.)
+- [x] FR16 Markdown: rendered preview toggles with raw; sanitized; block chrome for
+      code, tables, mermaid and SVG; mermaid renders lazily.
 - [x] FR17 Search: a project search panel shows streamed server results and opens
       matches.
-- [ ] FR18 Comfort: themes light/dark/system, app zoom, per-file zoom, font family and
-      size, word wrap; all persisted. (Theme, app zoom, font size done; per-file zoom,
-      font family and word wrap missing.)
+- [x] FR18 Comfort: themes light/dark/system, app zoom, per-file zoom, font family and
+      size, word wrap; all persisted.
 - [x] FR19 Session: the last project and its open tabs (paths, order, active file,
       modes) restore after a reload.
 - [x] FR20 Status bar: path, language, cursor position, mode, dirty state.

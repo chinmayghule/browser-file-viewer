@@ -33,7 +33,7 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [x] FR15 Code view: highlighting, line numbers, optional wrap, plain-text fallback.
 - [x] FR16 Binary files are not previewed; a clear note is shown instead.
 - [ ] FR17 TS/JS language intelligence from a web worker (diagnostics, hover,
-      completion), loaded lazily.
+      completion), loaded lazily; can be switched off in settings.
 
 ## Comfort
 

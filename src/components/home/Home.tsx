@@ -11,12 +11,18 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supportsDirectoryPicker } from '../../lib/fs';
-import { readLastProjectId } from '../../lib/recentProjects';
+import {
+  hasProjectPermission,
+  readLastProjectId,
+} from '../../lib/recentProjects';
 import { useViewerStore } from '../../state/store';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+/** Auto-resume only once per page load, never right after closing a project. */
+let autoResumeChecked = false;
 
 /** "just now", "12 min ago", "3 h ago", "2 d ago", then a date. */
 function timeAgo(timestamp: number): string {
@@ -51,6 +57,16 @@ export function Home({ onOpenSettings }: HomeProps) {
   useEffect(() => {
     void loadRecentProjects();
   }, [loadRecentProjects]);
+
+  useEffect(() => {
+    if (autoResumeChecked || !resumeTarget) return;
+    autoResumeChecked = true;
+    void (async () => {
+      if (await hasProjectPermission(resumeTarget.handle)) {
+        await openRecentProject(resumeTarget.id);
+      }
+    })();
+  }, [resumeTarget, openRecentProject]);
 
   // `webkitdirectory` is not part of React's input typings.
   useEffect(() => {

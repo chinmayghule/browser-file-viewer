@@ -18,16 +18,19 @@ verification. History stays at the bottom, one line per shipped pass.
       store and UI done; real on-disk move/rename not yet tested in a browser.)
 - [x] 6 Fonts: Inter + Cascadia Code (cursive dropped by owner).
 - [ ] 7 Firefox freeze on large projects: reproduce with `/projects/ecom-v1`, profile,
-      fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; Firefox
-      still unverified.)
+      fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; search's
+      background walk is now capped at 200 directories per query and yields between
+      loads. Firefox still unverified.)
 - [x] 8 LSP for TS/JS in a worker, lazy-loaded.
 - [x] 9 Markdown block component: tables, top+bottom sticky scrollbars, fullscreen,
       wrap, mermaid, SVG, zoom/pan in fullscreen. (Code blocks highlight with hljs;
       LSP applies to opened files.)
 - [ ] 10 Home page with remembered projects, safe project close. (Home page, recents
-      list and safe close done; reopening a remembered project needs a real
-      permission prompt, i.e. an owner check. Reopening now restores the last
-      session: tabs and order, active file, modes, zooms, sidebar state.)
+      list and safe close done; the project is remembered before the tree loads so a
+      slow project can no longer lose its recents entry. Reopening restores the last
+      session - tabs and order, active file, modes, zooms, sidebar state - verified
+      in Chrome with a real handle; the real permission prompt still needs an owner
+      check. Reopening auto-fires when the browser still trusts the directory.)
 - [x] 11 No-wrap code overflow: thin horizontal scrollbar at the bottom.
 - [x] 12 Active file highlighted in the sidebar.
 - [ ] 13 Rename files and folders in the sidebar. (Folder rename confirmed in Chrome;
@@ -54,7 +57,7 @@ verification. History stays at the bottom, one line per shipped pass.
 - Session persistence: the directory handle and the project's session (tab paths,
   modes, order, active file) live together in IndexedDB; restoring re-reads files
   from disk after the browser re-grants permission. Snapshot projects cannot be
-  restored (no handle).
+  restored (no handle). Search indexes at most 200 unloaded directories per query.
 - Master files are living checklists, not essays.
 
 ## Shipped
@@ -69,3 +72,7 @@ verification. History stays at the bottom, one line per shipped pass.
   `fd868ad` on `dev` (not pushed yet).
 - 2026-12-18 session persistence: tabs, order, active file and modes restore on
   reopen after permission; sidebar state persisted; 179 tests.
+- 2026-12-19 reliability pass: recents saved before the tree loads; restore no longer
+  clobbers the saved session (guard set atomically); search walk capped and yielding;
+  Monaco height/layout guards, duplicate-model guard and an error boundary with the
+  static fallback; LSP on/off setting; dev-only `window.viewerStore` hook.

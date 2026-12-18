@@ -17,6 +17,7 @@ function createHarness() {
   const editor = {
     getContentHeight: vi.fn(() => 120),
     onDidContentSizeChange: vi.fn(() => contentSizeListener),
+    layout: vi.fn(),
     updateOptions: vi.fn(),
     dispose: vi.fn(),
   };
@@ -26,6 +27,7 @@ function createHarness() {
   const monaco = {
     Uri: { from: uriFrom },
     editor: {
+      getModel: vi.fn(() => null),
       createModel: vi.fn(
         (_value: string, _language?: string, _uri?: unknown) => model,
       ),

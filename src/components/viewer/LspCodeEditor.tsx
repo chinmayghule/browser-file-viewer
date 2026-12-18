@@ -1,10 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createLspEditor } from '../../lib/lsp/editor';
 import type { LspEditorHandle } from '../../lib/lsp/editor';
 import { loadMonaco } from '../../lib/lsp/loader';
 import type { LspEditorProps, MonacoApi } from '../../lib/lsp/types';
 
 const DARK_THEME_CLASS = 'dark';
+
+/** A Monaco failure must never blank the file: fall back to plain highlighting. */
+class EditorErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 function readDocumentTheme(): 'light' | 'dark' {
   return document.documentElement.classList.contains(DARK_THEME_CLASS)
@@ -108,14 +125,16 @@ export function LspCodeEditor({
 
   if (!monaco) return <>{fallback}</>;
   return (
-    <MonacoCodeEditor
-      monaco={monaco}
-      code={code}
-      language={language}
-      path={path}
-      fontSize={fontSize}
-      wordWrap={wordWrap}
-      theme={theme}
-    />
+    <EditorErrorBoundary key={path ?? 'no-path'} fallback={fallback}>
+      <MonacoCodeEditor
+        monaco={monaco}
+        code={code}
+        language={language}
+        path={path}
+        fontSize={fontSize}
+        wordWrap={wordWrap}
+        theme={theme}
+      />
+    </EditorErrorBoundary>
   );
 }

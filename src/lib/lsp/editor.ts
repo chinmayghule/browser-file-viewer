@@ -9,6 +9,10 @@ export const MODEL_URI_AUTHORITY = 'viewer';
 const MONACO_LIGHT_THEME = 'vs';
 const MONACO_DARK_THEME = 'vs-dark';
 
+/** Guards against zero or absurd content heights while layout settles. */
+const MIN_EDITOR_HEIGHT = 120;
+const MAX_EDITOR_HEIGHT = 2_000_000;
+
 const EDITOR_OPTIONS = {
   readOnly: true,
   // The default ('editable') hides marker decorations in read-only editors.
@@ -67,11 +71,10 @@ export function createLspEditor(
   options: LspEditorOptions,
 ): LspEditorHandle {
   applyTheme(monaco, options.theme);
-  const model = monaco.editor.createModel(
-    options.value,
-    options.languageId,
-    modelUri(monaco, options.path, options.fallbackFileName),
-  );
+  const uri = modelUri(monaco, options.path, options.fallbackFileName);
+  // A crashed editor can leave its model behind; a duplicate URI would throw.
+  monaco.editor.getModel(uri)?.dispose();
+  const model = monaco.editor.createModel(options.value, options.languageId, uri);
   const editor = monaco.editor.create(container, {
     ...EDITOR_OPTIONS,
     model,
@@ -81,11 +84,26 @@ export function createLspEditor(
 
   // The outer viewer scrolls the page, so the editor is exactly as tall as its
   // content; there is no nested scroll area and no polling for the size.
+  let disposed = false;
+  let lastHeight = -1;
   const syncHeight = () => {
-    container.style.height = `${editor.getContentHeight()}px`;
+    const height = Math.min(
+      Math.max(editor.getContentHeight(), MIN_EDITOR_HEIGHT),
+      MAX_EDITOR_HEIGHT,
+    );
+    if (height === lastHeight) return;
+    lastHeight = height;
+    container.style.height = `${height}px`;
+    editor.layout();
   };
   const contentSizeListener = editor.onDidContentSizeChange(syncHeight);
   syncHeight();
+  // Fonts can load after the first measure; re-layout once they are ready.
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    void document.fonts.ready.then(() => {
+      if (!disposed) syncHeight();
+    });
+  }
 
   return {
     updateValue(value) {
@@ -98,6 +116,7 @@ export function createLspEditor(
       applyTheme(monaco, theme);
     },
     dispose() {
+      disposed = true;
       contentSizeListener.dispose();
       editor.dispose();
       model.dispose();

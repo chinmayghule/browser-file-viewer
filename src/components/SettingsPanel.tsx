@@ -234,6 +234,16 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             Word wrap
           </label>
 
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={settings.lspEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ lspEnabled: checked })
+              }
+            />
+            TypeScript intelligence (LSP)
+          </label>
+
           <Field label="Sidebar side">
             <Select
               value={settings.sidebarSide}

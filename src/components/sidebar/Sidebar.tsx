@@ -8,6 +8,9 @@ import { filterTree, firstUnloadedDirectory } from '../../lib/tree';
 import { useViewerStore } from '../../state/store';
 import { FileTree } from './FileTree';
 
+/** Background search indexing stops after this many directories per query. */
+const SEARCH_INDEX_DIRECTORY_LIMIT = 200;
+
 export interface SidebarProps {
   onOpenSettings: () => void;
 }
@@ -43,6 +46,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         if (cancelled) return;
         const state = useViewerStore.getState();
         if (!state.tree || state.project?.mode !== 'handle') return;
+        if (attempted.size >= SEARCH_INDEX_DIRECTORY_LIMIT) return;
         const next = firstUnloadedDirectory(
           state.tree,
           state.project.loadedDirectories,
@@ -50,6 +54,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         if (next === null || attempted.has(next)) return;
         attempted.add(next);
         await state.loadDirectory(next);
+        // Yield between directories so a huge project never freezes the UI.
+        await new Promise((resolve) => setTimeout(resolve, 0));
       }
     };
     void run();

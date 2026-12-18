@@ -34,4 +34,5 @@ Browser-only file viewer (React 19 + TypeScript + Vite, pnpm). No backend: files
 - Two project modes: `handle` (File System Access API, Chromium) and `snapshot` (`<input webkitdirectory>`). Rename works only in handle mode. Feature-detect, never UA-sniff.
 - Destructive file-operation tests (rename, move, copy+delete) run only on `/projects/ecom-v0`, never on this repo. Synthetic scale tests go in `/tmp` copies (snapshot mode is read-only).
 - Browser-only: no Node APIs in app code. No network calls, no uploads - privacy is a product requirement.
+- Dev builds expose `window.viewerStore` for browser checks (ecom-v0 lives at `/home/paradox/projects/ecom-v0` on the owner machine).
 - Lean means the shipped product, not the process: no backend, small fast bundle, quiet UI. Judge dependencies by what they cost the user, not by asceticism.

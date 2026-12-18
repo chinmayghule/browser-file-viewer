@@ -50,7 +50,8 @@ function StaticCodeView({ code, language, fontSize, wordWrap }: CodeViewProps) {
 
 export function CodeView(props: CodeViewProps) {
   const activePath = useViewerStore((state) => state.activePath);
-  const lspLanguage = lspLanguageFor(props.language);
+  const lspEnabled = useViewerStore((state) => state.settings.lspEnabled);
+  const lspLanguage = lspEnabled ? lspLanguageFor(props.language) : null;
 
   if (!lspLanguage) return <StaticCodeView {...props} />;
 

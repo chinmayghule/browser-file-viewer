@@ -65,6 +65,8 @@ export interface Settings {
   wordWrap: boolean;
   sidebarSide: 'left' | 'right';
   sidebarWidth: number;
+  /** TypeScript/JavaScript intelligence in the code view. */
+  lspEnabled: boolean;
   shortcuts: Shortcuts;
 }
 

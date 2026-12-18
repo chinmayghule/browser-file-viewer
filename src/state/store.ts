@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wordWrap: true,
   sidebarSide: 'left',
   sidebarWidth: 260,
+  lspEnabled: true,
   shortcuts: {
     fileZoomIn: 'Alt+=',
     fileZoomOut: 'Alt+-',
@@ -65,6 +66,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Recents are best-effort: never lose an open project over storage errors. */
+async function rememberProject(
+  handle: FileSystemDirectoryHandle,
+): Promise<string | null> {
+  try {
+    const recent = await addRecentProject(handle);
+    return recent?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Effective zoom for a file: its saved zoom, else 100%. */
 export function effectiveFileZoom(
   state: Pick<ViewerState, 'fileZooms'>,
@@ -87,6 +100,8 @@ interface ViewerState {
   recentProjects: RecentProject[];
   /** Recent-project record backing the open project, for session restore. */
   recentProjectId: string | null;
+  /** True while a saved session is being reopened; saves must not clobber it. */
+  restoringSession: boolean;
 
   openProject: () => Promise<void>;
   openProjectSnapshot: (files: FileList | File[]) => void;
@@ -169,6 +184,7 @@ export const useViewerStore = create<ViewerState>()(
       sidebarOpen: true,
       recentProjects: [],
       recentProjectId: null,
+      restoringSession: false,
 
       openProject: async () => {
         try {
@@ -179,10 +195,16 @@ export const useViewerStore = create<ViewerState>()(
             return;
           }
           set(handleProjectState(project));
-          await get().loadDirectory('');
-          if (project.root) {
-            const recent = await addRecentProject(project.root);
-            if (recent) set({ recentProjectId: recent.id });
+          // Remember the project before anything slow: a huge tree must never
+          // cost the user their recents entry. The restore guard is set in the
+          // same update so the session subscriber never saves an empty session.
+          const recentId = project.root ? await rememberProject(project.root) : null;
+          set({ recentProjectId: recentId, restoringSession: true });
+          try {
+            await get().loadDirectory('');
+            if (recentId) await get().restoreSession(recentId);
+          } finally {
+            set({ restoringSession: false });
           }
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
@@ -194,14 +216,16 @@ export const useViewerStore = create<ViewerState>()(
           set({ loading: true, error: null });
           const project = openProjectFromHandle(handle);
           set(handleProjectState(project));
-          set({ recentProjectId: recentId ?? null });
-          if (!recentId) {
-            const recent = await addRecentProject(handle);
-            set({ recentProjectId: recent?.id ?? null });
-          }
-          await get().loadDirectory('');
-          if (get().recentProjectId) {
-            await get().restoreSession(get().recentProjectId as string);
+          set({ recentProjectId: recentId ?? null, restoringSession: true });
+          try {
+            if (!recentId) {
+              set({ recentProjectId: await rememberProject(handle) });
+            }
+            await get().loadDirectory('');
+            const id = get().recentProjectId;
+            if (id) await get().restoreSession(id);
+          } finally {
+            set({ restoringSession: false });
           }
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
@@ -209,7 +233,7 @@ export const useViewerStore = create<ViewerState>()(
       },
 
       restoreSession: async (id) => {
-        const record = await getRecentProject(id);
+        const record = await getRecentProject(id).catch(() => null);
         const session = record?.session;
         if (!session || !get().project) return;
 
@@ -257,8 +281,8 @@ export const useViewerStore = create<ViewerState>()(
       },
 
       saveSession: () => {
-        const { recentProjectId, tabs, activePath } = get();
-        if (!recentProjectId) return;
+        const { recentProjectId, restoringSession, tabs, activePath } = get();
+        if (!recentProjectId || restoringSession) return;
         void updateRecentProjectSession(recentProjectId, {
           tabs: tabs.map(({ path, mode }) => ({ path, mode })),
           activePath,

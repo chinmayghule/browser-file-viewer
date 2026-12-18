@@ -205,11 +205,25 @@ export function clearLastProjectId(): void {
   }
 }
 
+/** Whether the browser already trusts this handle (no prompt needed). */
+export async function hasProjectPermission(
+  handle: FileSystemDirectoryHandle,
+): Promise<boolean> {
+  const capable = handle as PermissionCapableHandle;
+  if (typeof capable.queryPermission !== 'function') return false;
+  try {
+    return (await capable.queryPermission({ mode: 'read' })) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 /** Ask the browser to re-grant access to a remembered handle. */
 export async function requestProjectAccess(
   handle: FileSystemDirectoryHandle,
 ): Promise<boolean> {
   const capable = handle as PermissionCapableHandle;
+  if (typeof capable.queryPermission !== 'function') return true;
   const permission = await capable.queryPermission({ mode: 'read' });
   if (permission === 'granted') return true;
   return (await capable.requestPermission({ mode: 'read' })) === 'granted';

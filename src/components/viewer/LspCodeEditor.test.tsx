@@ -17,6 +17,7 @@ function makeEditor() {
   return {
     getContentHeight: vi.fn(() => 100),
     onDidContentSizeChange: vi.fn(() => ({ dispose: vi.fn() })),
+    layout: vi.fn(),
     updateOptions: vi.fn(),
     dispose: vi.fn(),
   };
@@ -37,7 +38,7 @@ function fakeBundle() {
   });
   const monaco = {
     Uri: { from: vi.fn((parts: unknown) => parts) },
-    editor: { createModel, create, setTheme: vi.fn() },
+    editor: { getModel: vi.fn(() => null), createModel, create, setTheme: vi.fn() },
   };
   return {
     bundle: { monaco: monaco as unknown as MonacoApi } as MonacoBundle,

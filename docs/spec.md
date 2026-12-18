@@ -62,8 +62,9 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 - [ ] NFR1 Security and privacy: loopback only, token, Origin check, CSP, no
       telemetry, no external network calls; files never leave the machine.
-- [ ] NFR2 Budgets: the server stays under 50MB RSS at idle with near-zero idle CPU;
-      the frontend stays within 45-100MB RSS on a real project.
+- [x] NFR2 Budgets: the server stays under 50MB RSS at idle with near-zero idle CPU;
+      the frontend stays within 45-100MB RSS on a real project. (Measured: server
+      8.2MB RSS and 0.2% idle CPU; browser RSS delta +83-90MB, JS heap 9.9MB.)
 - [ ] NFR3 Cross-browser: identical features in Chromium, Firefox and Safari - the
       server does all filesystem work; verified in at least Chromium and Firefox.
 - [ ] NFR4 Lean frontend: small bundle; heavy features (mermaid, LSP, extra grammars)

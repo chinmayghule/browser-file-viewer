@@ -137,18 +137,21 @@ body {
   color: var(--muted);
 }
 
-.tree {
-  padding: 4px 0;
-}
-
 .tree-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  height: 24px;
+  padding: 0 8px;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.tree-empty {
+  padding: 8px;
+  color: var(--muted);
 }
 
 .tree-row:hover {

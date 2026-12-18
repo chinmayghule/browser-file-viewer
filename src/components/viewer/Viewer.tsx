@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react';
+import { useRef } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { ViewerProps } from '../../lib/types';
 import { isBinaryPath, isMarkdownPath, languageForPath } from '../../lib/highlight';
 import { RotateCcw } from 'lucide-react';
@@ -23,6 +24,29 @@ export function Viewer({
   const markdown = isMarkdownPath(path);
   const binary = isBinaryPath(path);
   const showPreview = markdown && mode === 'preview';
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Monaco keeps scroll keys for itself even when it has nothing to scroll
+  // (it is sized to its content). Hand the paging keys to the viewer instead.
+  const onScrollKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (
+      !(event.target instanceof HTMLElement) ||
+      !event.target.closest('.monaco-editor')
+    ) {
+      return;
+    }
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const page = scroller.clientHeight * 0.9;
+    const back = event.key === 'PageUp' || (event.key === ' ' && event.shiftKey);
+    const forward =
+      event.key === 'PageDown' || (event.key === ' ' && !event.shiftKey);
+    if (!back && !forward) return;
+    scroller.scrollBy({ top: back ? -page : page });
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
@@ -59,7 +83,11 @@ export function Viewer({
           </Button>
         )}
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-auto"
+        onKeyDownCapture={onScrollKeyDown}
+      >
         <div style={{ zoom, '--file-zoom': zoom } as CSSProperties} className="min-h-full">
           {binary ? (
             <div

@@ -71,6 +71,11 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [ ] NFR6 No hardcoded values in components: colors, sizes and limits live in tokens
       or named constants.
 - [ ] NFR7 Large snapshot projects (thousands of files) open without freezing Firefox.
+- [ ] NFR8 Cross-browser: every UI feature is verified in Firefox as well as Chromium
+      before it counts as done. Chromium-only capabilities (File System Access API) are
+      feature-detected and get a working fallback or a visible explanation in the same
+      change - never a silently missing control. No API or CSS trick ships because it
+      happens to work in Chrome.
 
 ## Data model and persistence
 

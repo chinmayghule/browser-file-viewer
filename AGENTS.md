@@ -29,6 +29,13 @@ Browser-only file viewer (React 19 + TypeScript + Vite, pnpm). No backend: files
 - Push after each commit: `git push origin dev`. Do not leave work sitting only on the local branch.
 - Never commit unverified work: run the gates first.
 
+## Cross-browser protocol
+
+- Chromium-only is not done. Before a UI feature counts as verified, run it in Firefox too (Safari: no writable directory access). A Playwright Firefox harness reproduces the owner's Firefox: install `playwright` + `npx playwright install firefox` in a `/tmp` folder and drive the app.
+- Capabilities are feature-detected (`showDirectoryPicker`, `ResizeObserver`, ...). Every absent capability needs a working fallback or an explained, visible limitation - never a silently missing control.
+- Do not reach for an API or CSS trick because it works in Chrome. Check the Browser matrix in `docs/spec.md` first; if a capability is Chromium-only, design the fallback in the same change.
+- Known Firefox traps in this app: CSS `zoom` multiplies layout sizes (Gecko caps layout at ~17.9M px, so Monaco's 16777200px sentinel must be divided by the zoom); Monaco swallows wheel and paging keys unless configured not to; thin scrollbars are nearly invisible without an explicit `scrollbar-color`.
+
 ## Gotchas
 
 - Two project modes: `handle` (File System Access API, Chromium) and `snapshot` (`<input webkitdirectory>`). Rename works only in handle mode. Feature-detect, never UA-sniff.

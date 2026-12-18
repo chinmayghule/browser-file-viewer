@@ -21,6 +21,10 @@ const EDITOR_OPTIONS = {
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
   automaticLayout: true,
+  // The editor is sized to its content and never scrolls itself; the viewer
+  // around it does. Without this Monaco swallows wheel events over the text,
+  // so the page cannot be scrolled (Firefox, where the events don't leak).
+  scrollbar: { alwaysConsumeMouseWheel: false },
   fontFamily: "'Cascadia Code Variable', ui-monospace, SFMono-Regular, Menlo, monospace",
   renderLineHighlight: 'none',
   wrappingIndent: 'none',

@@ -2,6 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { FolderOpen, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { supportsDirectoryPicker } from '../../lib/fs';
 import { firstUnloadedDirectory } from '../../lib/tree';
@@ -27,6 +35,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const setError = useViewerStore((state) => state.setError);
 
   const [query, setQuery] = useState('');
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -126,7 +135,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           size="icon-xs"
           aria-label="Close project"
           title="Close project"
-          onClick={closeProject}
+          onClick={() => setConfirmCloseOpen(true)}
+          disabled={!project}
         >
           <X />
         </Button>
@@ -201,12 +211,49 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         )}
       </div>
 
+      {project?.mode === 'snapshot' && (
+        <p className="border-t px-2 py-1.5 text-2xs text-muted-foreground">
+          Read-only folder: this browser cannot write to disk, so renaming
+          and moving are unavailable. Open it in Chrome or Edge for that.
+        </p>
+      )}
+
       <footer className="flex h-9 items-center border-t px-1.5">
         <Button variant="ghost" size="sm" onClick={onOpenSettings}>
           <Settings />
           Settings
         </Button>
       </footer>
+
+      <Dialog open={confirmCloseOpen} onOpenChange={setConfirmCloseOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Close project?</DialogTitle>
+            <DialogDescription>
+              {project?.name ?? 'This project'} closes; its open tabs are
+              remembered and come back when you reopen it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmCloseOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setConfirmCloseOpen(false);
+                closeProject();
+              }}
+            >
+              Close project
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }

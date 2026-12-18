@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { insertChildren } from '../../lib/tree';
@@ -96,5 +96,39 @@ describe('Sidebar search', () => {
 
     expect(await screen.findByText('main.ts')).toBeInTheDocument();
     await waitFor(() => expect(loadDirectory).not.toHaveBeenCalled());
+  });
+});
+
+describe('Sidebar project close', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('asks before closing the project', async () => {
+    const user = userEvent.setup();
+    resetStore(vi.fn(async () => {}));
+    render(<Sidebar onOpenSettings={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Close project' }));
+    expect(useViewerStore.getState().project).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(useViewerStore.getState().project).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Close project' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close project' }),
+    );
+    expect(useViewerStore.getState().project).toBeNull();
+  });
+
+  it('explains that snapshot projects are read-only', () => {
+    resetStore(vi.fn(async () => {}));
+    useViewerStore.setState((state) => ({
+      project: state.project
+        ? { ...state.project, mode: 'snapshot' as const }
+        : state.project,
+    }));
+    render(<Sidebar onOpenSettings={vi.fn()} />);
+    expect(screen.getByText(/cannot write to disk/)).toBeInTheDocument();
   });
 });

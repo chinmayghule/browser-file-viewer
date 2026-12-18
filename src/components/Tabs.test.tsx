@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenTab } from '../lib/types';
 import { DEFAULT_SETTINGS, useViewerStore } from '../state/store';
 import { Tabs } from './Tabs';
@@ -27,9 +27,19 @@ beforeEach(() => {
 });
 
 describe('Tabs', () => {
-  it('renders nothing when there are no open tabs', () => {
-    const { container } = render(<Tabs />);
-    expect(container).toBeEmptyDOMElement();
+  it('renders only the sidebar toggle when there are no open tabs', () => {
+    render(<Tabs />);
+    expect(
+      screen.getByRole('button', { name: 'Toggle sidebar' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  });
+
+  it('toggles the sidebar from the toggle button', async () => {
+    const user = userEvent.setup();
+    render(<Tabs />);
+    await user.click(screen.getByRole('button', { name: 'Toggle sidebar' }));
+    expect(useViewerStore.getState().sidebarOpen).toBe(false);
   });
 
   it('shows open tabs and marks the active one', () => {
@@ -60,6 +70,31 @@ describe('Tabs', () => {
       'aria-selected',
       'true',
     );
+  });
+
+  it('shows scroll buttons when the strip overflows', () => {
+    const widthSpy = vi
+      .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('tab-strip') ? 800 : 0;
+      });
+    const clientSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('tab-strip') ? 400 : 0;
+      });
+    useViewerStore.setState({ tabs, activePath: 'readme.md' });
+    render(<Tabs />);
+
+    expect(
+      screen.getByRole('button', { name: 'Scroll tabs right' }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Scroll tabs left' }),
+    ).toBeDisabled();
+
+    widthSpy.mockRestore();
+    clientSpy.mockRestore();
   });
 
   it('closes a tab from its close button', async () => {

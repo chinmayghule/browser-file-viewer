@@ -195,6 +195,25 @@
   scrollbar-color: var(--border) transparent;
 }
 
+/* The tab strip keeps its thin scrollbar, but visible on the muted bar. */
+.tab-strip {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent)
+    transparent;
+}
+.tab-strip::-webkit-scrollbar {
+  height: 6px;
+}
+.tab-strip::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+}
+.tab-strip::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+.tab-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 /* Syntax highlighting for highlight.js output. Tokens flip with the theme. */
 .hljs {
   color: inherit;

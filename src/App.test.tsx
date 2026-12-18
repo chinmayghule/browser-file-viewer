@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -55,7 +55,14 @@ describe('App', () => {
     render(<App />);
     openProject();
 
+    // Closing asks first: the X alone must never drop the project.
     await user.click(screen.getByRole('button', { name: 'Close project' }));
+    expect(useViewerStore.getState().project).not.toBeNull();
+
+    const dialog = screen.getByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close project' }),
+    );
 
     expect(
       screen.getByRole('heading', { name: 'Browser File Viewer' }),

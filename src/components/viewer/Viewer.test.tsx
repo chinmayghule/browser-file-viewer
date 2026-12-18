@@ -12,6 +12,10 @@ function props(overrides: Partial<ViewerProps> = {}): ViewerProps {
     mode: 'preview',
     fontSize: 14,
     wordWrap: false,
+    zoom: 1,
+    onZoomIn: vi.fn(),
+    onZoomOut: vi.fn(),
+    onZoomChange: vi.fn(),
     onToggleMode: vi.fn(),
     ...overrides,
   };
@@ -59,7 +63,7 @@ describe('Viewer', () => {
       />,
     );
 
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
   });
 
   it('shows a placeholder for binary files', () => {

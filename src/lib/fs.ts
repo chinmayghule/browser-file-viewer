@@ -1,6 +1,10 @@
 /** File-system access for opened projects (handle or snapshot mode). */
 
-import type { ProjectFile, ProjectSource } from './types';
+import type {
+  PermissionCapableHandle,
+  ProjectFile,
+  ProjectSource,
+} from './types';
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -9,13 +13,6 @@ interface DirectoryPickerWindow {
   showDirectoryPicker?: (options?: {
     mode?: 'read' | 'readwrite';
   }) => Promise<FileSystemDirectoryHandle>;
-}
-
-/** `requestPermission` is not part of the standard DOM typings. */
-interface PermissionCapableHandle extends FileSystemDirectoryHandle {
-  requestPermission(descriptor?: {
-    mode?: 'read' | 'readwrite';
-  }): Promise<PermissionState>;
 }
 
 export const supportsDirectoryPicker =
@@ -46,6 +43,13 @@ export async function openProjectWithPicker(): Promise<ProjectSource | null> {
       : (window as unknown as DirectoryPickerWindow);
   if (!picker?.showDirectoryPicker) return null;
   const root = await picker.showDirectoryPicker({ mode: 'read' });
+  return openProjectFromHandle(root);
+}
+
+/** Project over an already granted directory handle (picker or remembered). */
+export function openProjectFromHandle(
+  root: FileSystemDirectoryHandle,
+): ProjectSource {
   // The directory is read lazily: listing happens per expanded folder.
   return {
     name: root.name,
@@ -205,4 +209,322 @@ export async function renameProjectFile(
   files.delete(path);
   files.set(newPath, { ...entry, path: newPath, name: newName, handle: newHandle });
   return { ...project, files };
+}
+
+/* ------------------------------------------------------------------------- */
+/* Transactional move: copy -> verify -> delete source, rollback on failure. */
+/* ------------------------------------------------------------------------- */
+
+export interface MoveProgress {
+  filesCopied: number;
+  filesTotal: number;
+  bytesCopied: number;
+  bytesTotal: number;
+}
+
+export interface MoveOptions {
+  /** Target name; defaults to the source name (move) or a new one (rename). */
+  newName?: string;
+  onProgress?: (progress: MoveProgress) => void;
+  signal?: AbortSignal;
+}
+
+export interface MoveResult {
+  project: ProjectSource;
+  fromPath: string;
+  toPath: string;
+}
+
+interface PlannedFile {
+  relativePath: string;
+  size: number;
+}
+
+interface CopyPlan {
+  files: PlannedFile[];
+  directories: string[];
+  bytes: number;
+}
+
+interface JournalEntry {
+  parent: FileSystemDirectoryHandle;
+  name: string;
+  kind: 'file' | 'directory';
+}
+
+interface CopiedFile {
+  parent: FileSystemDirectoryHandle;
+  name: string;
+  expectedSize: number;
+}
+
+function assertValidName(name: string): void {
+  if (
+    !name ||
+    name === '.' ||
+    name === '..' ||
+    name.includes('/') ||
+    name.includes('\\')
+  ) {
+    throw new Error(`Invalid file name: "${name}".`);
+  }
+}
+
+function isInside(path: string, ancestor: string): boolean {
+  return path === ancestor || path.startsWith(`${ancestor}/`);
+}
+
+async function findEntry(
+  directory: FileSystemDirectoryHandle,
+  name: string,
+): Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null> {
+  for await (const [entryName, handle] of directory.entries()) {
+    if (entryName === name) return handle;
+  }
+  return null;
+}
+
+async function planCopy(
+  handle: FileSystemFileHandle | FileSystemDirectoryHandle,
+  relativePath: string,
+  plan: CopyPlan,
+): Promise<void> {
+  if (handle.kind === 'file') {
+    const file = await handle.getFile();
+    plan.files.push({ relativePath, size: file.size });
+    plan.bytes += file.size;
+    return;
+  }
+  plan.directories.push(relativePath);
+  for await (const [name, child] of handle.entries()) {
+    await planCopy(child, relativePath ? `${relativePath}/${name}` : name, plan);
+  }
+}
+
+/** Stream the bytes when possible; a single write otherwise. */
+async function copyContents(
+  source: File,
+  writable: FileSystemWritableFileStream,
+): Promise<void> {
+  if (typeof source.stream === 'function') {
+    await source.stream().pipeTo(writable);
+  } else {
+    await writable.write(await source.arrayBuffer());
+    await writable.close();
+  }
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new DOMException('Move aborted.', 'AbortError');
+}
+
+async function rollbackCopy(journal: JournalEntry[]): Promise<void> {
+  const failures: string[] = [];
+  for (const entry of [...journal].reverse()) {
+    try {
+      await entry.parent.removeEntry(entry.name, {
+        recursive: entry.kind === 'directory',
+      });
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `Cleanup after a failed move was incomplete: ${failures.join('; ')}`,
+    );
+  }
+}
+
+/**
+ * Move (or rename) a file or directory inside the project root.
+ *
+ * There is no native directory move in the browser, so this copies the entry,
+ * verifies every copied file's size, and only then deletes the source. Any
+ * failure before that deletes the partial copy and leaves the source intact;
+ * a failure while deleting the source keeps the verified copy.
+ */
+export async function moveProjectEntry(
+  project: ProjectSource,
+  sourcePath: string,
+  targetDirectory: string,
+  options: MoveOptions = {},
+): Promise<MoveResult> {
+  if (project.mode !== 'handle' || !project.root) {
+    throw new Error(
+      'Moving requires a Chromium browser with directory access.',
+    );
+  }
+
+  const root = project.root;
+  const segments = sourcePath.split('/').filter(Boolean);
+  if (segments.length === 0) throw new Error('Cannot move the project root.');
+  const sourceName = segments.pop() ?? sourcePath;
+  const sourceParentPath = segments.join('/');
+  const target = targetDirectory.replace(/^\/+|\/+$/g, '');
+  const newName = options.newName ?? sourceName;
+  assertValidName(newName);
+
+  if (isInside(target, sourcePath)) {
+    throw new Error('Cannot move a folder into itself.');
+  }
+
+  const toPath = target ? `${target}/${newName}` : newName;
+  if (toPath === sourcePath) {
+    return { project, fromPath: sourcePath, toPath };
+  }
+
+  const permission = await (
+    root as PermissionCapableHandle
+  ).requestPermission({ mode: 'readwrite' });
+  if (permission !== 'granted') {
+    throw new Error('Write permission was denied.');
+  }
+
+  const sourceParent: FileSystemDirectoryHandle = sourceParentPath
+    ? await resolveDirectory(root, sourceParentPath)
+    : root;
+  const source = await findEntry(sourceParent, sourceName);
+  if (!source) throw new Error(`File not found: ${sourcePath}`);
+
+  let targetParent: FileSystemDirectoryHandle = root;
+  if (target) targetParent = await resolveDirectory(root, target);
+  if (await findEntry(targetParent, newName)) {
+    throw new Error(`"${newName}" already exists in that folder.`);
+  }
+
+  const plan: CopyPlan = { files: [], directories: [], bytes: 0 };
+  await planCopy(source, '', plan);
+  const progress: MoveProgress = {
+    filesCopied: 0,
+    filesTotal: plan.files.length,
+    bytesCopied: 0,
+    bytesTotal: plan.bytes,
+  };
+  options.onProgress?.({ ...progress });
+
+  const journal: JournalEntry[] = [];
+  const copiedFiles: CopiedFile[] = [];
+  const copiedHandles = new Map<string, FileSystemFileHandle>();
+  const copiedDirectories = new Set<string>();
+  let sourceDeleted = false;
+
+  try {
+    if (source.kind === 'directory') {
+      await targetParent.getDirectoryHandle(newName, { create: true });
+      journal.push({ parent: targetParent, name: newName, kind: 'directory' });
+      copiedDirectories.add(toPath);
+    }
+
+    const copyFile = async (
+      handle: FileSystemFileHandle,
+      parent: FileSystemDirectoryHandle,
+      name: string,
+      relativePath: string,
+    ): Promise<void> => {
+      throwIfAborted(options.signal);
+      const file = await handle.getFile();
+      const targetHandle = await parent.getFileHandle(name, { create: true });
+      journal.push({ parent, name, kind: 'file' });
+      const writable = await targetHandle.createWritable();
+      try {
+        await copyContents(file, writable);
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+      copiedFiles.push({ parent, name, expectedSize: file.size });
+      copiedHandles.set(
+        relativePath ? `${toPath}/${relativePath}` : toPath,
+        targetHandle,
+      );
+      progress.filesCopied += 1;
+      progress.bytesCopied += file.size;
+      options.onProgress?.({ ...progress });
+    };
+
+    const copyDirectory = async (
+      sourceDir: FileSystemDirectoryHandle,
+      targetDir: FileSystemDirectoryHandle,
+      relativeBase: string,
+    ): Promise<void> => {
+      for await (const [name, child] of sourceDir.entries()) {
+        throwIfAborted(options.signal);
+        const relative = relativeBase ? `${relativeBase}/${name}` : name;
+        if (child.kind === 'directory') {
+          const next = await targetDir.getDirectoryHandle(name, {
+            create: true,
+          });
+          journal.push({ parent: targetDir, name, kind: 'directory' });
+          copiedDirectories.add(`${toPath}/${relative}`);
+          await copyDirectory(child, next, relative);
+        } else {
+          await copyFile(child, targetDir, name, relative);
+        }
+      }
+    };
+
+    if (source.kind === 'directory') {
+      await copyDirectory(source, await targetParent.getDirectoryHandle(newName), '');
+    } else {
+      await copyFile(source, targetParent, newName, '');
+    }
+
+    // Verify the copy before removing the source.
+    for (const copied of copiedFiles) {
+      const handle = await copied.parent.getFileHandle(copied.name);
+      const file = await handle.getFile();
+      if (file.size !== copied.expectedSize) {
+        throw new Error(
+          `Verification failed for "${copied.name}": expected ${copied.expectedSize} bytes, found ${file.size}.`,
+        );
+      }
+    }
+
+    await sourceParent.removeEntry(sourceName, { recursive: true });
+    sourceDeleted = true;
+  } catch (error) {
+    if (!sourceDeleted) {
+      try {
+        await rollbackCopy(journal);
+      } catch (rollbackError) {
+        const original =
+          error instanceof Error ? error.message : String(error);
+        const cleanup =
+          rollbackError instanceof Error
+            ? rollbackError.message
+            : String(rollbackError);
+        throw new Error(`${original} Also: ${cleanup}`);
+      }
+    }
+    throw error;
+  }
+
+  const files = new Map<string, ProjectFile>();
+  for (const [path, entry] of project.files) {
+    if (!isInside(path, sourcePath)) {
+      files.set(path, entry);
+      continue;
+    }
+    const suffix = path.slice(sourcePath.length);
+    const nextPath = `${toPath}${suffix}`;
+    files.set(nextPath, {
+      ...entry,
+      path: nextPath,
+      handle: copiedHandles.get(nextPath) ?? entry.handle,
+    });
+  }
+
+  const loadedDirectories = new Set<string>();
+  for (const path of project.loadedDirectories ?? []) {
+    if (!isInside(path, sourcePath)) loadedDirectories.add(path);
+  }
+  for (const path of copiedDirectories) loadedDirectories.add(path);
+  if (target) loadedDirectories.add(target);
+
+  return {
+    project: { ...project, files, loadedDirectories },
+    fromPath: sourcePath,
+    toPath,
+  };
 }

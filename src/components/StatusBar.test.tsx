@@ -28,7 +28,7 @@ beforeEach(() => {
     loading: false,
     error: null,
     settings: DEFAULT_SETTINGS,
-    fileFontSizes: {},
+    fileZooms: {},
     sidebarOpen: true,
   });
 });
@@ -47,19 +47,19 @@ describe('StatusBar', () => {
     expect(screen.getByText('4 words')).toBeInTheDocument();
     expect(screen.getByText('23 chars')).toBeInTheDocument();
     expect(screen.getByText('Preview')).toBeInTheDocument();
-    expect(screen.getByText('14px')).toBeInTheDocument();
+    expect(screen.getByTitle('File zoom')).toHaveTextContent('100%');
   });
 
-  it('uses the per-file font size override', () => {
+  it('uses the per-file zoom override', () => {
     useViewerStore.setState({
       tabs: [tab],
       activePath: 'notes.md',
       contents: { 'notes.md': 'hi' },
-      fileFontSizes: { 'notes.md': 18 },
+      fileZooms: { 'notes.md': 1.5 },
     });
     render(<StatusBar />);
 
-    expect(screen.getByText('18px')).toBeInTheDocument();
+    expect(screen.getByTitle('File zoom')).toHaveTextContent('150%');
   });
 
   it('shows "No file open" and the project file count otherwise', () => {

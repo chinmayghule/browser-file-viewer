@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, filterTree, insertChildren, renameTreeNode } from './tree';
+import { buildTree, filterTree, insertChildren, moveTreeNode, renameTreeNode } from './tree';
 import type { FileNode, ProjectFile } from './types';
 
 function file(path: string): ProjectFile {
@@ -11,6 +11,25 @@ function childNames(node: FileNode): string[] {
 }
 
 describe('buildTree', () => {
+  it('builds a wide directory in linear time', () => {
+    const files = Array.from({ length: 20000 }, (_, index) =>
+      file(`src/file-${index}.ts`),
+    );
+    const start = performance.now();
+    const tree = buildTree('demo', files);
+    const elapsed = performance.now() - start;
+
+    expect(tree.children?.[0]?.children).toHaveLength(20000);
+    expect(elapsed).toBeLessThan(1500);
+  });
+
+  it('keeps a file node when a longer path collides with it', () => {
+    const tree = buildTree('demo', [file('a'), file('a/b.txt')]);
+
+    expect(childNames(tree)).toEqual(['a']);
+    expect(tree.children?.[0]?.kind).toBe('file');
+  });
+
   it('nests files under their directories', () => {
     const tree = buildTree('demo', [
       file('README.md'),
@@ -133,6 +152,52 @@ describe('insertChildren', () => {
         { name: 'x', path: 'missing/x', kind: 'file' },
       ]),
     ).toBe(root);
+  });
+});
+
+describe('moveTreeNode', () => {
+  it('moves a file into another directory', () => {
+    const root = buildTree('demo', [file('a.txt'), file('src/b.ts')]);
+
+    const next = moveTreeNode(root, 'a.txt', 'src/a.txt');
+
+    expect(childNames(next)).toEqual(['src']);
+    expect(childNames(next.children![0]!)).toEqual(['a.txt', 'b.ts']);
+  });
+
+  it('moves a directory and rewrites descendant paths', () => {
+    const root = buildTree('demo', [
+      file('src/lib/x.ts'),
+      file('other/y.ts'),
+    ]);
+
+    const next = moveTreeNode(root, 'src/lib', 'other/lib');
+
+    const other = next.children?.find((node) => node.name === 'other');
+    expect(other?.children?.map((node) => node.path)).toEqual([
+      'other/lib',
+      'other/y.ts',
+    ]);
+    expect(other?.children?.[0]?.children?.[0]?.path).toBe('other/lib/x.ts');
+    expect(next.children?.find((node) => node.name === 'src')).toBeDefined();
+  });
+
+  it('renames a directory in place and updates its name', () => {
+    const root = buildTree('demo', [file('src/a.ts')]);
+
+    const next = moveTreeNode(root, 'src', 'app');
+
+    expect(next.children?.[0]).toMatchObject({ name: 'app', path: 'app' });
+    expect(next.children?.[0]?.children?.[0]?.path).toBe('app/a.ts');
+  });
+
+  it('leaves the tree alone for missing paths, targets or cycles', () => {
+    const root = buildTree('demo', [file('src/a.ts')]);
+
+    expect(moveTreeNode(root, 'missing', 'src/missing')).toBe(root);
+    expect(moveTreeNode(root, 'src/a.ts', 'missing/a.ts')).toBe(root);
+    expect(moveTreeNode(root, 'src', 'src/a.ts')).toBe(root);
+    expect(moveTreeNode(root, 'src', 'src')).toBe(root);
   });
 });
 

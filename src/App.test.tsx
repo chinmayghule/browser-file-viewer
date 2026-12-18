@@ -21,7 +21,7 @@ function resetStore(): void {
     loading: false,
     error: null,
     settings: DEFAULT_SETTINGS,
-    fileFontSizes: {},
+    fileZooms: {},
     sidebarOpen: true,
   });
 }
@@ -38,10 +38,27 @@ function openProject(): void {
 describe('App', () => {
   beforeEach(resetStore);
 
-  it('shows the empty state before a file is opened', () => {
+  it('shows the home page before a project is opened', () => {
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'No file open' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Browser File Viewer' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Recent projects')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No file open' })).not.toBeInTheDocument();
+  });
+
+  it('closes a project back to the home page', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    openProject();
+
+    await user.click(screen.getByRole('button', { name: 'Close project' }));
+
+    expect(
+      screen.getByRole('heading', { name: 'Browser File Viewer' }),
+    ).toBeInTheDocument();
+    expect(useViewerStore.getState().project).toBeNull();
   });
 
   it('opens a file from the tree and renders its markdown preview', async () => {

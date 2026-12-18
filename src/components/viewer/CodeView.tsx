@@ -1,4 +1,7 @@
 import { highlightCode } from '../../lib/highlight';
+import { lspLanguageFor } from '../../lib/lsp/languages';
+import { useViewerStore } from '../../state/store';
+import { LspCodeEditor } from './LspCodeEditor';
 
 interface CodeViewProps {
   code: string;
@@ -16,7 +19,8 @@ function lineCount(code: string): number {
   return code.endsWith('\n') ? count - 1 : count;
 }
 
-export function CodeView({ code, language, fontSize, wordWrap }: CodeViewProps) {
+/** Highlight.js view for every language without LSP support. */
+function StaticCodeView({ code, language, fontSize, wordWrap }: CodeViewProps) {
   const lines = lineCount(code);
   const gutter = Array.from({ length: lines }, (_, index) => index + 1).join('\n');
   return (
@@ -30,7 +34,7 @@ export function CodeView({ code, language, fontSize, wordWrap }: CodeViewProps) 
         {gutter}
       </div>
       <pre
-        className={`min-w-0 flex-1 overflow-x-auto p-4 tab-2 ${
+        className={`min-w-0 flex-1 p-4 tab-2 ${
           wordWrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre'
         }`}
       >
@@ -41,5 +45,23 @@ export function CodeView({ code, language, fontSize, wordWrap }: CodeViewProps) 
         />
       </pre>
     </div>
+  );
+}
+
+export function CodeView(props: CodeViewProps) {
+  const activePath = useViewerStore((state) => state.activePath);
+  const lspLanguage = lspLanguageFor(props.language);
+
+  if (!lspLanguage) return <StaticCodeView {...props} />;
+
+  return (
+    <LspCodeEditor
+      code={props.code}
+      language={lspLanguage}
+      path={activePath}
+      fontSize={props.fontSize}
+      wordWrap={props.wordWrap}
+      fallback={<StaticCodeView {...props} />}
+    />
   );
 }

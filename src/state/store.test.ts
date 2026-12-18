@@ -3,11 +3,15 @@ import {
   APP_ZOOM_MAX,
   APP_ZOOM_MIN,
   DEFAULT_SETTINGS,
-  effectiveFontSize,
+  effectiveFileZoom,
+  FILE_ZOOM_MAX,
+  FILE_ZOOM_MIN,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   useViewerStore,
 } from './store';
+import { buildTree } from '../lib/tree';
+import { FakeDirectoryHandle, projectFromFake } from '../test/fakeFs';
 
 function makeFile(content: string, name: string, relativePath: string): File {
   const file = new File([content], name, { type: 'text/plain' });
@@ -26,7 +30,7 @@ function resetStore(): void {
     loading: false,
     error: null,
     settings: DEFAULT_SETTINGS,
-    fileFontSizes: {},
+    fileZooms: {},
     sidebarOpen: true,
   });
 }
@@ -96,6 +100,34 @@ describe('viewer store', () => {
     expect(contents['b.txt']).toBeUndefined();
   });
 
+  it('reorders tabs and ignores invalid moves', async () => {
+    useViewerStore
+      .getState()
+      .openProjectSnapshot([
+        makeFile('a', 'a.txt', 'p/a.txt'),
+        makeFile('b', 'b.txt', 'p/b.txt'),
+        makeFile('c', 'c.txt', 'p/c.txt'),
+      ]);
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+      await useViewerStore.getState().openFile(name);
+    }
+
+    useViewerStore.getState().moveTab(0, 2);
+    expect(useViewerStore.getState().tabs.map((tab) => tab.path)).toEqual([
+      'b.txt',
+      'c.txt',
+      'a.txt',
+    ]);
+
+    useViewerStore.getState().moveTab(-1, 0);
+    useViewerStore.getState().moveTab(0, 9);
+    expect(useViewerStore.getState().tabs.map((tab) => tab.path)).toEqual([
+      'b.txt',
+      'c.txt',
+      'a.txt',
+    ]);
+  });
+
   it('toggles the view mode of a tab', async () => {
     useViewerStore
       .getState()
@@ -122,28 +154,29 @@ describe('viewer store', () => {
     expect(useViewerStore.getState().settings.fontSize).toBe(FONT_SIZE_MIN);
   });
 
-  it('clamps per-file font size and falls back to the default', () => {
-    useViewerStore.getState().setFileFontSize('a.md', 999);
-    expect(useViewerStore.getState().fileFontSizes['a.md']).toBe(FONT_SIZE_MAX);
+  it('clamps per-file zoom and falls back to 100%', () => {
+    useViewerStore.getState().setFileZoom('a.md', 999);
+    expect(useViewerStore.getState().fileZooms['a.md']).toBe(FILE_ZOOM_MAX);
+
+    useViewerStore.getState().setFileZoom('b.md', 0);
+    expect(useViewerStore.getState().fileZooms['b.md']).toBe(FILE_ZOOM_MIN);
 
     const state = useViewerStore.getState();
-    expect(effectiveFontSize(state, 'a.md')).toBe(FONT_SIZE_MAX);
-    expect(effectiveFontSize(state, 'unknown.md')).toBe(
-      state.settings.fontSize,
-    );
+    expect(effectiveFileZoom(state, 'a.md')).toBe(FILE_ZOOM_MAX);
+    expect(effectiveFileZoom(state, 'unknown.md')).toBe(1);
   });
 
-  it('persists settings and file font sizes but not file contents', async () => {
+  it('persists settings and file zooms but not file contents', async () => {
     useViewerStore
       .getState()
       .openProjectSnapshot([makeFile('secret', 'a.txt', 'p/a.txt')]);
     await useViewerStore.getState().openFile('a.txt');
     useViewerStore.getState().updateSettings({ theme: 'dark' });
-    useViewerStore.getState().setFileFontSize('a.txt', 20);
+    useViewerStore.getState().setFileZoom('a.txt', 2);
 
     const raw = localStorage.getItem('bfv:state') ?? '';
     expect(raw).toContain('"theme":"dark"');
-    expect(raw).toContain('"a.txt":20');
+    expect(raw).toContain('"a.txt":2');
     expect(raw).not.toContain('secret');
   });
 
@@ -215,5 +248,66 @@ describe('lazy handle projects', () => {
     } finally {
       Reflect.deleteProperty(window, 'showDirectoryPicker');
     }
+  });
+
+  it('opens a remembered handle and closes it again', async () => {
+    const root = {
+      kind: 'directory',
+      name: 'demo',
+      async *entries() {
+        yield ['a.txt', { kind: 'file', name: 'a.txt' }];
+      },
+      async getDirectoryHandle() {
+        throw new Error('no deeper directory');
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    await useViewerStore.getState().openProjectHandle(root);
+
+    expect(useViewerStore.getState().project?.name).toBe('demo');
+    expect(
+      useViewerStore.getState().tree?.children?.map((node) => node.name),
+    ).toEqual(['a.txt']);
+
+    useViewerStore.getState().closeProject();
+
+    expect(useViewerStore.getState().project).toBeNull();
+    expect(useViewerStore.getState().tree).toBeNull();
+    expect(useViewerStore.getState().tabs).toEqual([]);
+    expect(useViewerStore.getState().activePath).toBeNull();
+  });
+});
+
+describe('moveEntry', () => {
+  beforeEach(resetStore);
+
+  it('moves a file on disk and remaps tree, tabs, contents and zoom', async () => {
+    const root = new FakeDirectoryHandle('demo');
+    root.addDirectory('src').addFile('a.ts', 'const a = 1;');
+    root.addDirectory('lib').addFile('keep.txt', 'keep');
+    const project = projectFromFake(root);
+    useViewerStore.setState({
+      project,
+      tree: buildTree('demo', project.files.values()),
+    });
+    await useViewerStore.getState().openFile('src/a.ts');
+    useViewerStore.getState().setFileZoom('src/a.ts', 1.5);
+
+    await useViewerStore.getState().moveEntry('src/a.ts', 'lib');
+
+    const state = useViewerStore.getState();
+    expect(state.error).toBeNull();
+    expect(state.project?.files.has('lib/a.ts')).toBe(true);
+    expect(state.project?.files.has('src/a.ts')).toBe(false);
+    expect(state.tabs[0]?.path).toBe('lib/a.ts');
+    expect(state.activePath).toBe('lib/a.ts');
+    expect(state.contents['lib/a.ts']).toBe('const a = 1;');
+    expect(state.fileZooms['lib/a.ts']).toBe(1.5);
+    expect(state.fileZooms['src/a.ts']).toBeUndefined();
+    expect(
+      state.tree?.children
+        ?.find((node) => node.name === 'lib')
+        ?.children?.map((node) => node.name),
+    ).toEqual(['a.ts', 'keep.txt']);
   });
 });

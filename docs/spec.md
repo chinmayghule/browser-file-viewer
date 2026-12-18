@@ -1,76 +1,85 @@
 # Spec
 
-## Functional requirements (v1)
+What the app must do, as a checklist. A box is ticked only when the behavior is
+implemented and verified (tests or browser). Why: `intent.md`. What is in flight:
+`plan.md`.
 
-- FR1 Open project: pick a directory via the File System Access API (Chromium) or a
-  `<input webkitdirectory>` fallback (Firefox, Safari, and Chromium when the picker is
-  unavailable). Build the full recursive file list.
-- FR2 File tree: expand/collapse directories, sorted directories-first then files,
-  case-insensitive. Clicking a file opens it.
-- FR3 Tabs: open multiple files, activate, close. Closing the active tab activates a
-  neighbor. Tabs show a per-file view mode.
-- FR4 Markdown: `.md`/`.markdown` open in preview by default. Toolbar toggles preview
-  and raw code. Preview is sanitized HTML with highlighted fenced code.
-- FR5 Code view: highlighted code for common languages, line numbers, optional word
-  wrap, plain text for unknown types.
-- FR6 Themes: light, dark, system. System follows `prefers-color-scheme` live.
-- FR7 Zoom: app-level zoom (keyboard and settings), per-file font size (keyboard and
-  toolbar). Per-file sizes persist by path.
-- FR8 Settings: theme, app zoom, default font size, font family, word wrap. Persisted.
-- FR9 Search: sidebar input filters the file tree by path/name, case-insensitive.
-- FR10 Rename: rename a file in handle mode after requesting read-write permission.
-  Snapshot mode disables it with an explanation.
-- FR11 Status bar: active file path, lines, words, characters, view mode, font size.
-- FR12 Persistence: settings and per-file font sizes survive reloads via localStorage.
+## Project and files
+
+- [x] FR1 Open a project: directory picker on Chromium (handle mode), otherwise
+      `<input webkitdirectory>` (snapshot mode).
+- [x] FR2 Handle mode lists directories lazily; only an expanded directory is read.
+- [x] FR3 Snapshot mode builds the tree from the picked files; it is read-only.
+- [x] FR4 Tree sorted directories-first, then case-insensitive by name.
+- [x] FR5 Search filters by path/name; while searching, unloaded directories are
+      listed in the background and matching branches are open with file names visible.
+- [x] FR6 Tabs: open several files, activate, close; closing the active tab activates
+      a neighbor.
+- [ ] FR7 Tabs reorder by drag; the order persists.
+- [x] FR8 The file open in the viewer is highlighted in the tree.
+- [ ] FR9 Rename a file or folder from the tree (handle mode; read-write permission;
+      snapshot mode explains why not).
+- [ ] FR10 Drag a file or folder onto another folder to move it on disk (handle mode):
+      copy, verify, then delete the source; progress shown; partial copies rolled back.
+
+## Reading
+
+- [x] FR11 Markdown opens in preview; the toolbar toggles preview and raw.
+- [x] FR12 Markdown is sanitized; fenced code is highlighted.
+- [ ] FR13 Markdown blocks (table, code, mermaid, svg) get block chrome: scrollbars on
+      top and bottom while overflowing (sticky at the viewport edges), word-wrap toggle
+      for code, fullscreen overlay, zoom/pan in fullscreen for mermaid and svg.
+- [ ] FR14 Mermaid diagrams render lazily; inline SVG renders safely.
+- [x] FR15 Code view: highlighting, line numbers, optional wrap, plain-text fallback.
+- [x] FR16 Binary files are not previewed; a clear note is shown instead.
+- [ ] FR17 TS/JS language intelligence from a web worker (diagnostics, hover,
+      completion), loaded lazily.
+
+## Comfort
+
+- [x] FR18 Themes light/dark/system; system follows the OS live.
+- [x] FR19 App zoom (`Ctrl` `+/-/0`) and per-file zoom, remembered per file.
+- [x] FR20 Zoom widget `[+] [ 75% ] [-]`: click the percentage to type a value;
+      `+`/`-` step 5%.
+- [x] FR21 The file-zoom shortcut is configurable in settings.
+- [x] FR22 Settings: theme, app zoom, font size, font family, word wrap; persisted.
+- [x] FR23 Fonts: Inter for UI and reading, Cascadia Code for code.
+- [x] FR24 Status bar: path, lines, words, chars, mode, font size, app zoom, read-only.
+- [x] FR25 Persistence: settings and per-file zoom survive reloads (`bfv:state`).
+- [ ] FR26 Home page: recent projects, reopen with one click (permission prompt), close
+      the current project safely.
+
+## Shell
+
+- [x] FR27 Sidebar sits left or right and resizes by dragging (min/max clamped); both
+      persist.
+- [x] FR28 Keyboard: `Ctrl+B` sidebar, `Ctrl+,` settings, `Ctrl+P` search, `Alt+W` close
+      tab, `Ctrl+O` open project.
+- [x] FR29 Keyboard-reachable controls, focus styles, ARIA tree/tabs, resize separator.
 
 ## Non-functional
 
-- NFR1 No network calls from the app, no backend, no telemetry. Files stay local.
-- NFR2 Lean: React + Vite + TS, plain CSS, no UI framework. Runtime dependencies are
-  limited to react, react-dom, zustand, marked, dompurify, highlight.js, lucide-react.
-- NFR3 Cross-browser: feature detection, not UA sniffing. Chromium gets write features;
-  others degrade gracefully.
-- NFR4 Accessibility: keyboard reachable controls, focus styles, ARIA for tree and tabs.
-- NFR5 Large input: highlighting and markdown rendering skip beyond 512 KB or 20k lines
-  and show plain text instead. File reads are capped at 5 MB with a clear message.
-- NFR6 Tests: pure logic has unit tests; key components have testing-library tests.
+- [x] NFR1 No network calls from the app, no backend, no telemetry; files stay local.
+- [x] NFR2 Lean: small bundle; heavy features (mermaid, LSP) are lazy-loaded.
+- [x] NFR3 Feature detection, never UA sniffing.
+- [x] NFR4 Large input: highlighting skipped past 512 KB / 20k lines; reads capped at
+      5 MB with a clear message.
+- [x] NFR5 Unit tests for pure logic; Testing Library tests for the shell.
+- [ ] NFR6 No hardcoded values in components: colors, sizes and limits live in tokens
+      or named constants.
+- [ ] NFR7 Large snapshot projects (thousands of files) open without freezing Firefox.
 
-## Architecture
+## Data model and persistence
 
-Single-page app, no router.
-
-```
-src/
-  lib/          pure logic: fs.ts, tree.ts, markdown.ts, highlight.ts, fileStats.ts, types.ts
-  state/        store.ts (zustand, persisted settings)
-  components/   sidebar/, viewer/, Tabs.tsx, StatusBar.tsx, SettingsPanel.tsx
-  styles/       theme.css (variables), global.css, per-component CSS
-```
-
-Data flow: `fs` produces a `ProjectSource` (handles or snapshot files) -> `tree` builds
-`FileNode` -> `store` holds project, tabs, contents, settings -> components render and
-dispatch store actions.
-
-## Data model
-
-See `src/lib/types.ts`. Key types: `ProjectSource` (mode `handle` | `snapshot`),
-`ProjectFile`, `FileNode`, `OpenTab`, `Settings`, `ViewMode`.
-
-## Persistence keys
-
-`localStorage` key `bfv:state` (zustand persist) holds `settings` and `fileFontSizes`.
-No file contents are persisted.
+- Types in `src/lib/types.ts`: `ProjectSource` (`handle` | `snapshot`), `ProjectFile`,
+  `FileNode`, `OpenTab`, `Settings`, `ViewMode`.
+- localStorage `bfv:state` (zustand persist): `settings`, `fileZooms`, recent-project
+  metadata. Directory handles for recents go to IndexedDB. No file contents persisted.
 
 ## Browser matrix
 
-| Capability            | Chromium | Firefox / Safari |
-| --------------------- | -------- | ---------------- |
-| Open directory        | picker   | folder input     |
-| Browse / read / view  | yes      | yes              |
-| Rename                | yes      | no (explained)   |
-
-## Verification
-
-`pnpm lint && pnpm typecheck && pnpm test:run && pnpm build` must pass. Manual smoke:
-open a directory, open markdown and code files, toggle modes, change theme and zoom,
-reload, confirm persistence.
+| Capability           | Chromium | Firefox / Safari |
+| -------------------- | -------- | ---------------- |
+| Open directory       | picker   | folder input     |
+| Browse / read / view | yes      | yes              |
+| Rename / move        | yes      | no (explained)   |

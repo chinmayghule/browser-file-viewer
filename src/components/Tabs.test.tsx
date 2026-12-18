@@ -21,7 +21,7 @@ beforeEach(() => {
     loading: false,
     error: null,
     settings: DEFAULT_SETTINGS,
-    fileFontSizes: {},
+    fileZooms: {},
     sidebarOpen: true,
   });
 });

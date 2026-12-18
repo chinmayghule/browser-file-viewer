@@ -1,14 +1,23 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
+  addRecentProject,
+  listRecentProjects,
+  removeRecentProject,
+  requestProjectAccess,
+} from '../lib/recentProjects';
+import {
   listDirectory,
+  moveProjectEntry,
   openProjectFromFiles,
+  openProjectFromHandle,
   openProjectWithPicker,
   readFileText,
   renameProjectFile,
 } from '../lib/fs';
 import { isMarkdownPath } from '../lib/highlight';
-import { buildTree, insertChildren, renameTreeNode } from '../lib/tree';
+import type { RecentProject } from '../lib/recentProjects';
+import { buildTree, insertChildren, moveTreeNode, renameTreeNode } from '../lib/tree';
 import type {
   FileNode,
   OpenTab,
@@ -23,12 +32,28 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 14,
   fontFamily: 'ui-sans-serif, system-ui, sans-serif',
   wordWrap: true,
+  sidebarSide: 'left',
+  sidebarWidth: 260,
+  shortcuts: {
+    fileZoomIn: 'Alt+=',
+    fileZoomOut: 'Alt+-',
+    fileZoomReset: 'Alt+0',
+  },
 };
 
 export const APP_ZOOM_MIN = 0.75;
 export const APP_ZOOM_MAX = 2;
+export const APP_ZOOM_STEP = 0.05;
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 32;
+export const FONT_SIZE_STEP = 1;
+export const SIDEBAR_WIDTH_MIN = 200;
+export const SIDEBAR_WIDTH_MAX = 480;
+export const SIDEBAR_WIDTH_STEP = 8;
+export const SIDEBAR_RESIZE_STEP = 16;
+export const FILE_ZOOM_MIN = 0.5;
+export const FILE_ZOOM_MAX = 3;
+export const FILE_ZOOM_STEP = 0.05;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -38,12 +63,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Effective font size for a file: its saved size, else the default. */
-export function effectiveFontSize(
-  state: Pick<ViewerState, 'fileFontSizes' | 'settings'>,
+/** Effective zoom for a file: its saved zoom, else 100%. */
+export function effectiveFileZoom(
+  state: Pick<ViewerState, 'fileZooms'>,
   path: string,
 ): number {
-  return state.fileFontSizes[path] ?? state.settings.fontSize;
+  return state.fileZooms[path] ?? 1;
 }
 
 interface ViewerState {
@@ -55,21 +80,34 @@ interface ViewerState {
   loading: boolean;
   error: string | null;
   settings: Settings;
-  fileFontSizes: Record<string, number>;
+  fileZooms: Record<string, number>;
   sidebarOpen: boolean;
+  recentProjects: RecentProject[];
 
   openProject: () => Promise<void>;
   openProjectSnapshot: (files: FileList | File[]) => void;
+  openProjectHandle: (handle: FileSystemDirectoryHandle) => Promise<void>;
+  loadRecentProjects: () => Promise<void>;
+  openRecentProject: (id: string) => Promise<void>;
+  forgetRecentProject: (id: string) => Promise<void>;
+  closeProject: () => void;
   loadDirectory: (path: string) => Promise<void>;
   openFile: (path: string) => Promise<void>;
   closeTab: (path: string) => void;
+  moveTab: (from: number, to: number) => void;
   setActive: (path: string) => void;
   setMode: (path: string, mode: ViewMode) => void;
   toggleMode: (path: string) => void;
   renameFile: (path: string, newName: string) => Promise<void>;
+  moveEntry: (
+    fromPath: string,
+    targetDirectory: string,
+    newName?: string,
+  ) => Promise<void>;
   updateSettings: (partial: Partial<Settings>) => void;
-  setFileFontSize: (path: string, size: number) => void;
-  bumpFileFontSize: (path: string, delta: number) => void;
+  setFileZoom: (path: string, zoom: number) => void;
+  bumpFileZoom: (path: string, delta: number) => void;
+  resetFileZoom: (path: string) => void;
   bumpAppZoom: (delta: number) => void;
   resetAppZoom: () => void;
   toggleSidebar: () => void;
@@ -117,8 +155,9 @@ export const useViewerStore = create<ViewerState>()(
       loading: false,
       error: null,
       settings: DEFAULT_SETTINGS,
-      fileFontSizes: {},
+      fileZooms: {},
       sidebarOpen: true,
+      recentProjects: [],
 
       openProject: async () => {
         try {
@@ -130,10 +169,70 @@ export const useViewerStore = create<ViewerState>()(
           }
           set(handleProjectState(project));
           await get().loadDirectory('');
+          if (project.root) await addRecentProject(project.root);
         } catch (error) {
           set({ loading: false, error: errorMessage(error) });
         }
       },
+
+      openProjectHandle: async (handle) => {
+        try {
+          set({ loading: true, error: null });
+          const project = openProjectFromHandle(handle);
+          set(handleProjectState(project));
+          await get().loadDirectory('');
+          await addRecentProject(handle);
+        } catch (error) {
+          set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
+      loadRecentProjects: async () => {
+        try {
+          set({ recentProjects: await listRecentProjects() });
+        } catch (error) {
+          set({ error: errorMessage(error) });
+        }
+      },
+
+      openRecentProject: async (id) => {
+        const recent = get().recentProjects.find((entry) => entry.id === id);
+        if (!recent) return;
+        try {
+          set({ loading: true, error: null });
+          if (!(await requestProjectAccess(recent.handle))) {
+            set({ loading: false, error: 'Access to the project was denied.' });
+            return;
+          }
+          await get().openProjectHandle(recent.handle);
+        } catch (error) {
+          set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
+      forgetRecentProject: async (id) => {
+        try {
+          await removeRecentProject(id);
+          set((state) => ({
+            recentProjects: state.recentProjects.filter(
+              (entry) => entry.id !== id,
+            ),
+          }));
+        } catch (error) {
+          set({ error: errorMessage(error) });
+        }
+      },
+
+      closeProject: () =>
+        set({
+          project: null,
+          tree: null,
+          tabs: [],
+          activePath: null,
+          contents: {},
+          loading: false,
+          error: null,
+        }),
 
       loadDirectory: async (path) => {
         const { project } = get();
@@ -227,6 +326,23 @@ export const useViewerStore = create<ViewerState>()(
           return { tabs, contents, activePath };
         }),
 
+      moveTab: (from, to) =>
+        set((state) => {
+          if (
+            from === to ||
+            from < 0 ||
+            to < 0 ||
+            from >= state.tabs.length ||
+            to >= state.tabs.length
+          ) {
+            return state;
+          }
+          const tabs = [...state.tabs];
+          const [tab] = tabs.splice(from, 1);
+          tabs.splice(to, 0, tab);
+          return { tabs };
+        }),
+
       setActive: (path) => set({ activePath: path }),
 
       setMode: (path, mode) =>
@@ -246,7 +362,7 @@ export const useViewerStore = create<ViewerState>()(
         })),
 
       renameFile: async (path, newName) => {
-        const { project, tabs, contents, fileFontSizes, activePath } = get();
+        const { project, tabs, contents, fileZooms, activePath } = get();
         if (!project) return;
         const trimmed = newName.trim();
         const oldName = path.split('/').pop() ?? path;
@@ -258,10 +374,10 @@ export const useViewerStore = create<ViewerState>()(
             ? path.slice(0, path.lastIndexOf('/'))
             : '';
           const newPath = dir ? `${dir}/${trimmed}` : trimmed;
-          const nextFontSizes = { ...fileFontSizes };
-          if (path in nextFontSizes) {
-            nextFontSizes[newPath] = nextFontSizes[path];
-            delete nextFontSizes[path];
+          const nextZooms = { ...fileZooms };
+          if (path in nextZooms) {
+            nextZooms[newPath] = nextZooms[path];
+            delete nextZooms[path];
           }
           const nextContents = { ...contents };
           if (path in nextContents) {
@@ -279,8 +395,54 @@ export const useViewerStore = create<ViewerState>()(
                 : tab,
             ),
             contents: nextContents,
-            fileFontSizes: nextFontSizes,
+            fileZooms: nextZooms,
             activePath: activePath === path ? newPath : activePath,
+            loading: false,
+          }));
+        } catch (error) {
+          set({ loading: false, error: errorMessage(error) });
+        }
+      },
+
+      moveEntry: async (fromPath, targetDirectory, newName) => {
+        const { project, tabs, contents, fileZooms, activePath } = get();
+        if (!project) return;
+        try {
+          set({ loading: true, error: null });
+          const result = await moveProjectEntry(
+            project,
+            fromPath,
+            targetDirectory,
+            { newName },
+          );
+          const { fromPath: from, toPath: to, project: nextProject } = result;
+          if (from === to) {
+            set({ loading: false });
+            return;
+          }
+          const remap = (path: string) =>
+            path === from || path.startsWith(`${from}/`)
+              ? to + path.slice(from.length)
+              : path;
+          const remapRecord = <T,>(record: Record<string, T>): Record<string, T> => {
+            const next: Record<string, T> = {};
+            for (const [path, value] of Object.entries(record)) {
+              next[remap(path)] = value;
+            }
+            return next;
+          };
+          set((state) => ({
+            project: nextProject,
+            tree: state.tree ? moveTreeNode(state.tree, from, to) : state.tree,
+            tabs: tabs.map((tab) => {
+              const path = remap(tab.path);
+              return path === tab.path
+                ? tab
+                : { ...tab, path, name: path.split('/').pop() ?? tab.name };
+            }),
+            contents: remapRecord(contents),
+            fileZooms: remapRecord(fileZooms),
+            activePath: activePath ? remap(activePath) : activePath,
             loading: false,
           }));
         } catch (error) {
@@ -301,19 +463,34 @@ export const useViewerStore = create<ViewerState>()(
               partial.fontSize === undefined
                 ? state.settings.fontSize
                 : clamp(partial.fontSize, FONT_SIZE_MIN, FONT_SIZE_MAX),
+            sidebarWidth:
+              partial.sidebarWidth === undefined
+                ? state.settings.sidebarWidth
+                : clamp(
+                    partial.sidebarWidth,
+                    SIDEBAR_WIDTH_MIN,
+                    SIDEBAR_WIDTH_MAX,
+                  ),
           },
         })),
 
-      setFileFontSize: (path, size) =>
+      setFileZoom: (path, zoom) =>
         set((state) => ({
-          fileFontSizes: {
-            ...state.fileFontSizes,
-            [path]: clamp(size, FONT_SIZE_MIN, FONT_SIZE_MAX),
+          fileZooms: {
+            ...state.fileZooms,
+            [path]: clamp(zoom, FILE_ZOOM_MIN, FILE_ZOOM_MAX),
           },
         })),
 
-      bumpFileFontSize: (path, delta) =>
-        get().setFileFontSize(path, effectiveFontSize(get(), path) + delta),
+      bumpFileZoom: (path, delta) =>
+        get().setFileZoom(path, effectiveFileZoom(get(), path) + delta),
+
+      resetFileZoom: (path) =>
+        set((state) => {
+          const fileZooms = { ...state.fileZooms };
+          delete fileZooms[path];
+          return { fileZooms };
+        }),
 
       bumpAppZoom: (delta) =>
         get().updateSettings({ appZoom: get().settings.appZoom + delta }),
@@ -327,11 +504,45 @@ export const useViewerStore = create<ViewerState>()(
     }),
     {
       name: 'bfv:state',
-      version: 1,
+      version: 2,
       partialize: (state) => ({
         settings: state.settings,
-        fileFontSizes: state.fileFontSizes,
+        fileZooms: state.fileZooms,
       }),
+      migrate: (persisted, version) => {
+        const state = persisted as {
+          settings?: Partial<Settings>;
+          fileZooms?: Record<string, number>;
+          fileFontSizes?: Record<string, number>;
+        };
+        if (version < 2 && state.fileFontSizes) {
+          const base = state.settings?.fontSize ?? DEFAULT_SETTINGS.fontSize;
+          state.fileZooms = Object.fromEntries(
+            Object.entries(state.fileFontSizes).map(([path, size]) => [
+              path,
+              clamp(size / base, FILE_ZOOM_MIN, FILE_ZOOM_MAX),
+            ]),
+          );
+          delete state.fileFontSizes;
+        }
+        return state as unknown as ViewerState;
+      },
+      merge: (persisted, current) => {
+        const state = persisted as Partial<ViewerState>;
+        return {
+          ...current,
+          ...state,
+          settings: {
+            ...current.settings,
+            ...state.settings,
+            shortcuts: {
+              ...current.settings.shortcuts,
+              ...state.settings?.shortcuts,
+            },
+          },
+          fileZooms: state.fileZooms ?? current.fileZooms,
+        };
+      },
     },
   ),
 );

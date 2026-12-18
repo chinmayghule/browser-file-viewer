@@ -16,16 +16,15 @@ read it comfortably: docs folders, code drops, notes, generated reports.
 - Open a local directory as a "project" and browse it in a VS Code-like layout.
 - Markdown-first reading: rendered preview by default, raw source on toggle.
 - Syntax highlighting for common code languages.
-- Comfort controls: light/dark/system themes, app zoom, per-file font size that is
-  remembered per file.
-- Basic settings: font family, font size, word wrap.
+- Comfort controls: light/dark/system themes, app zoom, per-file zoom remembered per file.
+- Basic settings: font family, font size, word wrap, sidebar side and width.
 - Lean: no backend, no accounts, no telemetry, small dependency budget.
 - Cross-browser: full features on Chromium, read-only viewing elsewhere.
 
-## Non-goals (v1)
+## Non-goals
 
-- Editing and saving files. Rename is the only write operation, and only on Chromium.
-- LSP / language servers.
+- Editing and saving file contents. Rename and move are the only write operations, and
+  only on Chromium.
 - Git integration.
 - Virtualized rendering of huge files (we cap instead).
 - Mobile-first layout.
@@ -33,5 +32,5 @@ read it comfortably: docs folders, code drops, notes, generated reports.
 ## Success criteria
 
 A user can open a folder, find a file by name, open several files in tabs, read markdown
-rendered or raw, see highlighted code with line numbers, and have theme, zoom, and
-settings persist across reloads.
+rendered or raw, see highlighted code with line numbers, and have theme, zoom, sidebar
+and settings persist across reloads.

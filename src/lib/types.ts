@@ -32,11 +32,28 @@ export interface ProjectSource {
   loadedDirectories?: Set<string>;
 }
 
+/** `queryPermission`/`requestPermission` are not in the standard DOM typings. */
+export interface PermissionCapableHandle extends FileSystemDirectoryHandle {
+  queryPermission(descriptor?: {
+    mode?: 'read' | 'readwrite';
+  }): Promise<PermissionState>;
+  requestPermission(descriptor?: {
+    mode?: 'read' | 'readwrite';
+  }): Promise<PermissionState>;
+}
+
 /** An open file tab. */
 export interface OpenTab {
   path: string;
   name: string;
   mode: ViewMode;
+}
+
+/** Keyboard shortcuts the user can rebind, as normalized strings ("Alt+="). */
+export interface Shortcuts {
+  fileZoomIn: string;
+  fileZoomOut: string;
+  fileZoomReset: string;
 }
 
 /** User settings, persisted. */
@@ -46,6 +63,9 @@ export interface Settings {
   fontSize: number;
   fontFamily: string;
   wordWrap: boolean;
+  sidebarSide: 'left' | 'right';
+  sidebarWidth: number;
+  shortcuts: Shortcuts;
 }
 
 /** Props for the Viewer component. */
@@ -56,5 +76,9 @@ export interface ViewerProps {
   mode: ViewMode;
   fontSize: number;
   wordWrap: boolean;
+  zoom: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onZoomChange: (zoom: number) => void;
   onToggleMode: () => void;
 }

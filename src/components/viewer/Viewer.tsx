@@ -3,6 +3,7 @@ import { isBinaryPath, isMarkdownPath, languageForPath } from '../../lib/highlig
 import { Button } from '@/components/ui/button';
 import { CodeView } from './CodeView';
 import { MarkdownPreview } from './MarkdownPreview';
+import { ZoomControl } from './ZoomControl';
 
 export function Viewer({
   path,
@@ -10,6 +11,10 @@ export function Viewer({
   mode,
   fontSize,
   wordWrap,
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onZoomChange,
   onToggleMode,
 }: ViewerProps) {
   const markdown = isMarkdownPath(path);
@@ -25,6 +30,12 @@ export function Viewer({
         >
           {path}
         </span>
+        <ZoomControl
+          zoom={zoom}
+          onZoomIn={onZoomIn}
+          onZoomOut={onZoomOut}
+          onZoomChange={onZoomChange}
+        />
         {markdown && (
           <Button
             variant={mode === 'preview' ? 'secondary' : 'outline'}
@@ -37,23 +48,25 @@ export function Viewer({
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
-        {binary ? (
-          <div
-            className="m-4 rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground"
-            role="note"
-          >
-            Binary file - preview not available.
-          </div>
-        ) : showPreview ? (
-          <MarkdownPreview source={content} fontSize={fontSize} />
-        ) : (
-          <CodeView
-            code={content}
-            language={languageForPath(path)}
-            fontSize={fontSize}
-            wordWrap={wordWrap}
-          />
-        )}
+        <div style={{ zoom }} className="min-h-full">
+          {binary ? (
+            <div
+              className="m-4 rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground"
+              role="note"
+            >
+              Binary file - preview not available.
+            </div>
+          ) : showPreview ? (
+            <MarkdownPreview source={content} fontSize={fontSize} />
+          ) : (
+            <CodeView
+              code={content}
+              language={languageForPath(path)}
+              fontSize={fontSize}
+              wordWrap={wordWrap}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

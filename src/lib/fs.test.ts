@@ -2,12 +2,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_FILE_SIZE,
   listDirectory,
+  moveProjectEntry,
   openProjectFromFiles,
   openProjectWithPicker,
   readFileText,
   renameProjectFile,
   supportsDirectoryPicker,
 } from './fs';
+import {
+  FakeDirectoryHandle,
+  fakeEntryAt,
+  fakeTextAt,
+  projectFromFake,
+} from '../test/fakeFs';
 import type { ProjectFile, ProjectSource } from './types';
 
 function makeFile(content: string, name: string, relativePath?: string): File {
@@ -474,5 +481,173 @@ describe('renameProjectFile', () => {
     expect(root.getDirectoryHandle).toBeUndefined();
     expect(next.files.has('b.txt')).toBe(true);
     expect(next.files.has('a.txt')).toBe(false);
+  });
+});
+
+describe('moveProjectEntry', () => {
+  function setup() {
+    const root = new FakeDirectoryHandle('demo');
+    const src = root.addDirectory('src');
+    src.addFile('a.ts', 'const a = 1;');
+    src.addDirectory('nested').addFile('b.ts', 'export const b = 2;');
+    const lib = root.addDirectory('lib');
+    lib.addFile('keep.txt', 'keep');
+    return { root, src, lib, project: projectFromFake(root) };
+  }
+
+  it('moves a file and remaps the project map', async () => {
+    const { root, project } = setup();
+
+    const result = await moveProjectEntry(project, 'src/a.ts', 'lib');
+
+    expect(result.toPath).toBe('lib/a.ts');
+    expect(fakeTextAt(root, 'lib/a.ts')).toBe('const a = 1;');
+    expect(() => fakeEntryAt(root, 'src/a.ts')).toThrow();
+    expect(result.project.files.has('src/a.ts')).toBe(false);
+    expect(result.project.files.get('lib/a.ts')).toMatchObject({
+      path: 'lib/a.ts',
+      name: 'a.ts',
+    });
+    expect(result.project.loadedDirectories?.has('lib')).toBe(true);
+  });
+
+  it('moves a directory recursively', async () => {
+    const { root, project } = setup();
+
+    const result = await moveProjectEntry(project, 'src', 'lib');
+
+    expect(fakeTextAt(root, 'lib/src/a.ts')).toBe('const a = 1;');
+    expect(fakeTextAt(root, 'lib/src/nested/b.ts')).toBe('export const b = 2;');
+    expect(() => fakeEntryAt(root, 'src')).toThrow();
+    expect(result.project.files.has('src/a.ts')).toBe(false);
+    expect(result.project.files.has('lib/src/a.ts')).toBe(true);
+    expect(result.project.files.has('lib/src/nested/b.ts')).toBe(true);
+    expect(result.project.files.has('lib/keep.txt')).toBe(true);
+    expect(result.project.loadedDirectories?.has('lib/src/nested')).toBe(true);
+  });
+
+  it('renames a directory with newName', async () => {
+    const { root, project } = setup();
+
+    const result = await moveProjectEntry(project, 'src', '', {
+      newName: 'app',
+    });
+
+    expect(result.toPath).toBe('app');
+    expect(fakeTextAt(root, 'app/nested/b.ts')).toBe('export const b = 2;');
+    expect(() => fakeEntryAt(root, 'src')).toThrow();
+    expect(result.project.files.has('app/a.ts')).toBe(true);
+  });
+
+  it('refuses to move a folder into itself', async () => {
+    const { project } = setup();
+
+    await expect(
+      moveProjectEntry(project, 'src', 'src/nested'),
+    ).rejects.toThrow('Cannot move a folder into itself.');
+  });
+
+  it('refuses to overwrite an existing entry', async () => {
+    const { project } = setup();
+
+    await expect(
+      moveProjectEntry(project, 'src/a.ts', 'lib', { newName: 'keep.txt' }),
+    ).rejects.toThrow('"keep.txt" already exists in that folder.');
+  });
+
+  it('rejects snapshot projects', async () => {
+    const snapshot = openProjectFromFiles([
+      makeFile('x', 'a.txt', 'project/a.txt'),
+    ]);
+
+    await expect(
+      moveProjectEntry(snapshot, 'a.txt', ''),
+    ).rejects.toThrow('Moving requires a Chromium browser with directory access.');
+  });
+
+  it('rolls back the copy when verification fails', async () => {
+    const { root, lib, project } = setup();
+    // Every file created in lib is written empty -> size verification fails.
+    lib.onCreateFile = (file) => {
+      file.writeLimit = 0;
+    };
+
+    await expect(moveProjectEntry(project, 'src', 'lib')).rejects.toThrow(
+      'Verification failed',
+    );
+
+    expect(fakeTextAt(root, 'src/a.ts')).toBe('const a = 1;');
+    expect(fakeTextAt(root, 'src/nested/b.ts')).toBe('export const b = 2;');
+    expect(lib.children.has('src')).toBe(false);
+  });
+
+  it('rolls back when a write throws', async () => {
+    const { root, lib, project } = setup();
+    lib.onCreateFile = (file) => {
+      file.failWrite = true;
+    };
+
+    await expect(moveProjectEntry(project, 'src/a.ts', 'lib')).rejects.toThrow(
+      'write failed',
+    );
+
+    expect(fakeTextAt(root, 'src/a.ts')).toBe('const a = 1;');
+    expect(lib.children.has('a.ts')).toBe(false);
+  });
+
+  it('rolls back when deleting the source fails', async () => {
+    const { root, src, lib, project } = setup();
+    src.failRemove = true;
+
+    await expect(moveProjectEntry(project, 'src/a.ts', 'lib')).rejects.toThrow(
+      'remove failed',
+    );
+
+    expect(lib.children.has('a.ts')).toBe(false);
+    expect(fakeTextAt(root, 'src/a.ts')).toBe('const a = 1;');
+  });
+
+  it('aborts between files and cleans up', async () => {
+    const { root, lib, project } = setup();
+    const controller = new AbortController();
+
+    await expect(
+      moveProjectEntry(project, 'src', 'lib', {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (progress.filesCopied === 1) controller.abort();
+        },
+      }),
+    ).rejects.toThrow('Move aborted.');
+
+    expect(lib.children.has('src')).toBe(false);
+    expect(fakeTextAt(root, 'src/a.ts')).toBe('const a = 1;');
+  });
+
+  it('reports progress and refuses when permission is denied', async () => {
+    const { project } = setup();
+    const events: number[] = [];
+
+    await moveProjectEntry(project, 'src', 'lib', {
+      onProgress: (progress) => events.push(progress.filesCopied),
+    });
+    expect(events.at(-1)).toBe(2);
+
+    const deniedRoot = new FakeDirectoryHandle('demo');
+    deniedRoot.addDirectory('src').addFile('a.ts');
+    deniedRoot.requestPermission = async () => 'denied';
+    const denied = projectFromFake(deniedRoot);
+    await expect(moveProjectEntry(denied, 'src/a.ts', '')).rejects.toThrow(
+      'Write permission was denied.',
+    );
+  });
+
+  it('returns the same project when nothing changes', async () => {
+    const { project } = setup();
+
+    const result = await moveProjectEntry(project, 'src/a.ts', 'src');
+
+    expect(result.project).toBe(project);
+    expect(result.toPath).toBe('src/a.ts');
   });
 });

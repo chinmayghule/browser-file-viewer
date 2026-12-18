@@ -2,9 +2,11 @@
 
 import type { FileNode, ProjectFile } from './types';
 
+const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 function compareNodes(a: FileNode, b: FileNode): number {
   if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  return nameCollator.compare(a.name, b.name);
 }
 
 function sortTree(node: FileNode): void {
@@ -23,30 +25,35 @@ export function buildTree(
     kind: 'directory',
     children: [],
   };
+  // Index every node by path: inserting into a wide directory stays O(1)
+  // instead of scanning all its siblings for each file.
+  const byPath = new Map<string, FileNode>([['', root]]);
 
   for (const file of files) {
     const segments = file.path.split('/').filter((segment) => segment !== '');
     if (segments.length === 0) continue;
 
-    let current = root;
+    let parentPath = '';
     for (let index = 0; index < segments.length; index += 1) {
-      if (!current.children) break;
       const segment = segments[index];
-      const path = segments.slice(0, index + 1).join('/');
-      const kind: FileNode['kind'] =
-        index === segments.length - 1 ? 'file' : 'directory';
+      const path = parentPath ? `${parentPath}/${segment}` : segment;
+      const isFile = index === segments.length - 1;
+      let node = byPath.get(path);
 
-      let child = current.children.find((node) => node.path === path);
-      if (!child) {
-        child = {
+      if (!node) {
+        node = {
           name: segment,
           path,
-          kind,
-          ...(kind === 'directory' ? { children: [] } : {}),
+          kind: isFile ? 'file' : 'directory',
+          ...(isFile ? {} : { children: [] }),
         };
-        current.children.push(child);
+        byPath.set(path, node);
+        byPath.get(parentPath)?.children?.push(node);
       }
-      current = child;
+
+      // A file already occupies this path: the rest cannot be placed under it.
+      if (isFile || node.kind === 'file') break;
+      parentPath = path;
     }
   }
 
@@ -139,4 +146,99 @@ export function renameTreeNode(
   });
 
   return changed ? { ...root, children: children.sort(compareNodes) } : root;
+}
+
+/**
+ * First directory in the tree whose children were never listed from disk.
+ * Used to walk a project lazily, e.g. while searching. Null when fully listed.
+ */
+export function firstUnloadedDirectory(
+  root: FileNode,
+  loaded: ReadonlySet<string> | undefined,
+): string | null {
+  if (root.kind !== 'directory') return null;
+  if (!loaded?.has(root.path)) return root.path;
+  for (const child of root.children ?? []) {
+    const found = firstUnloadedDirectory(child, loaded);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+function startsWithPath(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
+}
+
+function findNode(node: FileNode, path: string): FileNode | null {
+  if (node.path === path) return node;
+  for (const child of node.children ?? []) {
+    const found = findNode(child, path);
+    if (found) return found;
+  }
+  return null;
+}
+
+function removeNode(node: FileNode, path: string): FileNode {
+  if (!node.children) return node;
+  return {
+    ...node,
+    children: node.children
+      .filter((child) => child.path !== path)
+      .map((child) => removeNode(child, path)),
+  };
+}
+
+function renamePrefix(node: FileNode, from: string, to: string): FileNode {
+  const isRoot = node.path === from;
+  const path = startsWithPath(node.path, from)
+    ? to + node.path.slice(from.length)
+    : node.path;
+  return {
+    ...node,
+    path,
+    ...(isRoot ? { name: to.split('/').pop() ?? node.name } : {}),
+    ...(node.children
+      ? { children: node.children.map((child) => renamePrefix(child, from, to)) }
+      : {}),
+  };
+}
+
+function insertNode(
+  node: FileNode,
+  parentPath: string,
+  child: FileNode,
+): FileNode {
+  if (node.path === parentPath) {
+    return {
+      ...node,
+      children: [...(node.children ?? []), child].sort(compareNodes),
+    };
+  }
+  if (!node.children) return node;
+  return {
+    ...node,
+    children: node.children.map((entry) =>
+      startsWithPath(parentPath, entry.path)
+        ? insertNode(entry, parentPath, child)
+        : entry,
+    ),
+  };
+}
+
+/** Move (or rename) a node and every descendant path. Immutable. */
+export function moveTreeNode(
+  root: FileNode,
+  fromPath: string,
+  toPath: string,
+): FileNode {
+  if (fromPath === toPath || startsWithPath(toPath, fromPath)) return root;
+  const moved = findNode(root, fromPath);
+  if (!moved) return root;
+  if (findNode(root, toPath)) return root;
+  const parentPath = toPath.includes('/')
+    ? toPath.slice(0, toPath.lastIndexOf('/'))
+    : '';
+  if (parentPath && findNode(root, parentPath)?.kind !== 'directory') return root;
+  const without = removeNode(root, fromPath);
+  return insertNode(without, parentPath, renamePrefix(moved, fromPath, toPath));
 }

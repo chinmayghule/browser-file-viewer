@@ -201,6 +201,19 @@ export function isBinaryPath(path: string): boolean {
   return extension !== undefined && BINARY_EXTENSIONS.has(extension);
 }
 
+export type FileIconKind = 'markdown' | 'code' | 'data' | 'media' | 'text';
+
+const DATA_LANGUAGES = new Set(['json', 'yaml', 'sql', 'diff']);
+
+/** Coarse category for coloring file icons. */
+export function fileIconKindForPath(path: string): FileIconKind {
+  if (isMarkdownPath(path)) return 'markdown';
+  if (isBinaryPath(path)) return 'media';
+  const language = languageForPath(path);
+  if (!language) return 'text';
+  return DATA_LANGUAGES.has(language) ? 'data' : 'code';
+}
+
 function exceedsHighlightLimits(code: string): boolean {
   if (code.length > MAX_HIGHLIGHT_SIZE) return true;
   let lines = 1;

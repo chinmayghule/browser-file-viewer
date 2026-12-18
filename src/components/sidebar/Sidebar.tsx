@@ -4,7 +4,7 @@ import { FolderOpen, Search, Settings, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { supportsDirectoryPicker } from '../../lib/fs';
-import { filterTree } from '../../lib/tree';
+import { filterTree, firstUnloadedDirectory } from '../../lib/tree';
 import { useViewerStore } from '../../state/store';
 import { FileTree } from './FileTree';
 
@@ -16,8 +16,10 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const project = useViewerStore((state) => state.project);
   const tree = useViewerStore((state) => state.tree);
   const error = useViewerStore((state) => state.error);
+  const sidebarWidth = useViewerStore((state) => state.settings.sidebarWidth);
   const openProject = useViewerStore((state) => state.openProject);
   const openProjectSnapshot = useViewerStore((state) => state.openProjectSnapshot);
+  const closeProject = useViewerStore((state) => state.closeProject);
   const setError = useViewerStore((state) => state.setError);
 
   const [query, setQuery] = useState('');
@@ -29,6 +31,32 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
     if (!query.trim()) return tree;
     return filterTree(tree, query);
   }, [tree, query]);
+
+  // Searching must see unloaded folders too: walk the project lazily while
+  // a query is active, cancelling when the query changes or clears.
+  useEffect(() => {
+    if (!query.trim()) return;
+    let cancelled = false;
+    const run = async () => {
+      const attempted = new Set<string>();
+      for (;;) {
+        if (cancelled) return;
+        const state = useViewerStore.getState();
+        if (!state.tree || state.project?.mode !== 'handle') return;
+        const next = firstUnloadedDirectory(
+          state.tree,
+          state.project.loadedDirectories,
+        );
+        if (next === null || attempted.has(next)) return;
+        attempted.add(next);
+        await state.loadDirectory(next);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
 
   // `webkitdirectory` is not part of React's input typings.
   useEffect(() => {
@@ -62,7 +90,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
 
   return (
     <aside
-      className="flex w-[260px] shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground"
+      className="flex shrink-0 flex-col bg-sidebar text-sidebar-foreground"
+      style={{ width: sidebarWidth }}
       aria-label="Project explorer"
     >
       <header className="flex h-9 items-center gap-1 border-b pr-1.5 pl-3">
@@ -80,6 +109,15 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           onClick={handleOpenFolder}
         >
           <FolderOpen />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Close project"
+          title="Close project"
+          onClick={closeProject}
+        >
+          <X />
         </Button>
         <input
           ref={fileInputRef}
@@ -138,12 +176,16 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {filteredTree ? (
-          <FileTree tree={filteredTree} />
+          <FileTree tree={filteredTree} searching={Boolean(query.trim())} />
         ) : (
           <p className="px-3 py-2 text-xs text-muted-foreground">
-            {tree ? 'No matching files.' : 'Open a folder to browse files.'}
+            {query.trim()
+              ? 'No matching files.'
+              : tree
+                ? 'No files in this project.'
+                : 'Open a folder to browse files.'}
           </p>
         )}
       </div>

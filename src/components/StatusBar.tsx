@@ -1,5 +1,5 @@
 import { getFileStats } from '../lib/fileStats';
-import { effectiveFontSize, useViewerStore } from '../state/store';
+import { effectiveFileZoom, useViewerStore } from '../state/store';
 
 export function StatusBar() {
   const activePath = useViewerStore((state) => state.activePath);
@@ -7,15 +7,13 @@ export function StatusBar() {
   const contents = useViewerStore((state) => state.contents);
   const project = useViewerStore((state) => state.project);
   const settings = useViewerStore((state) => state.settings);
-  const fileFontSizes = useViewerStore((state) => state.fileFontSizes);
+  const fileZooms = useViewerStore((state) => state.fileZooms);
 
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const stats = getFileStats(
     activeTab && activePath ? (contents[activePath] ?? '') : '',
   );
-  const fontSize = activePath
-    ? effectiveFontSize({ fileFontSizes, settings }, activePath)
-    : settings.fontSize;
+  const zoom = activePath ? effectiveFileZoom({ fileZooms }, activePath) : 1;
   const fileCount = project?.files.size ?? 0;
 
   return (
@@ -35,7 +33,9 @@ export function StatusBar() {
           <span className="flex-none">
             {activeTab.mode === 'preview' ? 'Preview' : 'Code'}
           </span>
-          <span className="flex-none">{fontSize}px</span>
+          <span className="flex-none" title="File zoom">
+            {Math.round(zoom * 100)}%
+          </span>
         </>
       ) : (
         <>
@@ -52,7 +52,7 @@ export function StatusBar() {
         {Math.round(settings.appZoom * 100)}%
       </span>
       {project?.mode === 'snapshot' && (
-        <span className="flex-none rounded-sm bg-primary px-1.5 leading-[18px] text-primary-foreground">
+        <span className="flex-none rounded-sm bg-primary px-1.5 leading-4.5 text-primary-foreground">
           Read-only
         </span>
       )}

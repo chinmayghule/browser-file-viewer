@@ -21,6 +21,7 @@ type Props = {
   path: string
   doc: string
   openTabs: string[]
+  zoom: number
   onChange: (path: string, doc: string) => void
   onSave: (path: string) => void
   onCursor: (line: number, col: number) => void
@@ -39,7 +40,7 @@ export function Editor(props: Props) {
 
   const theme = EditorView.theme({
     '&': { height: '100%' },
-    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'var(--editor-font)' },
+    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
     '.cm-content': { minHeight: '100%' },
   })
 
@@ -150,6 +151,14 @@ export function Editor(props: Props) {
       }
       states.clear()
       if (shown) void show(shown, props.doc)
+    },
+  )
+
+  // Per-file zoom is a CSS variable on the host, so it never rebuilds a state.
+  createEffect(
+    () => props.zoom,
+    (zoom) => {
+      host?.style.setProperty('--file-zoom', String(zoom))
     },
   )
 

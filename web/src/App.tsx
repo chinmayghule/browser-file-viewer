@@ -36,6 +36,18 @@ export default function App() {
           e.preventDefault()
           if (store.active) actions.closeTab(store.active)
         }
+        if (e.altKey && (e.key === '+' || e.key === '=')) {
+          e.preventDefault()
+          if (store.active) actions.zoomTab(store.active, 0.1)
+        }
+        if (e.altKey && e.key === '-') {
+          e.preventDefault()
+          if (store.active) actions.zoomTab(store.active, -0.1)
+        }
+        if (e.altKey && e.key === '0') {
+          e.preventDefault()
+          if (store.active) actions.setTabZoom(store.active, 1)
+        }
       }
       window.addEventListener('keydown', onKey)
       const stop = actions.watch()
@@ -96,19 +108,43 @@ export default function App() {
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
   const sidebarRight = () => store.settings.sidebarSide === 'right'
   const columns = () => {
-    const width = store.sidebarOpen ? 'var(--sidebar-width)' : '0px'
-    return sidebarRight() ? `grid-cols-[1fr_${width}]` : `grid-cols-[${width}_1fr]`
+    if (sidebarRight()) return store.sidebarOpen ? 'grid-cols-[1fr_var(--sidebar-width)]' : 'grid-cols-[1fr_0px]'
+    return store.sidebarOpen ? 'grid-cols-[var(--sidebar-width)_1fr]' : 'grid-cols-[0px_1fr]'
+  }
+
+  /** Drag the sidebar edge to resize it; the width persists in settings. */
+  const startResize = (e: PointerEvent) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = store.settings.sidebarWidth
+    const move = (ev: PointerEvent) => {
+      const dx = sidebarRight() ? startX - ev.clientX : ev.clientX - startX
+      actions.setSetting('sidebarWidth', Math.min(480, Math.max(180, Math.round(startWidth + dx))))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
   }
 
   return (
     <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
       <aside
-        class={`row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
+        class={`relative row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
           sidebarRight() ? 'col-start-2 border-l border-border' : 'border-r border-border'
         }`}
       >
         <Search />
         <Tree />
+        <div
+          class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
+            sidebarRight() ? '-left-1' : '-right-1'
+          }`}
+          onPointerDown={startResize}
+          aria-hidden="true"
+        />
       </aside>
       <div class="flex min-h-0 min-w-0 flex-col">
         <Tabs />
@@ -143,6 +179,7 @@ export default function App() {
                   path={tab().path}
                   doc={tab().doc}
                   openTabs={store.tabs.map((t) => t.path)}
+                  zoom={tab().zoom}
                   onChange={actions.setDoc}
                   onSave={(p) => void actions.save(p)}
                   onCursor={(line, col) => actions.setCursor(line, col)}

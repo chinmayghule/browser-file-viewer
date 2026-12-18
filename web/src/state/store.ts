@@ -10,6 +10,8 @@ export type Tab = {
   mode: 'edit' | 'preview'
   /** Set when the file changed on disk while the tab is dirty. */
   changedOnDisk: boolean
+  /** Per-file zoom factor applied to the editor font. */
+  zoom: number
 }
 
 type State = {
@@ -202,7 +204,7 @@ export const actions = {
         const doc = await api.read(path)
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false })
+          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: 1 })
         })
       } catch {
         // deleted since the last session
@@ -239,7 +241,7 @@ export const actions = {
     try {
       const doc = await api.read(path)
       setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false })
+        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: 1 })
         s.active = path
       })
     } catch (err) {
@@ -293,6 +295,18 @@ export const actions = {
   toggleMode(path: string): void {
     const tab = tabOf(path)
     if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
+  },
+
+  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset). */
+  zoomTab(path: string, delta: number): void {
+    const tab = tabOf(path)
+    if (!tab) return
+    const zoom = Math.min(3, Math.max(0.5, Math.round((tab.zoom + delta) * 10) / 10))
+    patchTab(path, { zoom })
+  },
+
+  setTabZoom(path: string, zoom: number): void {
+    if (tabOf(path)) patchTab(path, { zoom })
   },
 
   /** Discards local edits and takes the on-disk version. */

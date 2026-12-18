@@ -9,30 +9,38 @@ verification. History stays at the bottom, one line per shipped pass.
       and 5% steps; file-zoom shortcut configurable in settings with a default.
 - [x] 2 Sidebar search: verify it opens the directory and shows the file name; load
       unloaded folders while searching.
-- [ ] 3 Colored icons (sidebar file/folder types first).
-- [ ] 4 Tabs reorder by drag, order persisted locally.
+- [x] 3 Colored icons (sidebar file/folder types first).
+- [ ] 4 Tabs reorder by drag, order persisted locally. (Drag reorder works; whether
+      order persists across reloads is an open question for the owner.)
 - [ ] 5 Sidebar drag-move of files and folders: transactional copy-verify-delete with
-      rollback and progress; stress-test on `/projects/ecom-v0` only.
+      rollback and progress; stress-test on `/projects/ecom-v0` only. (Engine, tests,
+      store and UI done; real on-disk move/rename not yet tested in a browser.)
 - [x] 6 Fonts: Inter + Cascadia Code (cursive dropped by owner).
 - [ ] 7 Firefox freeze on large projects: reproduce with `/projects/ecom-v1`, profile,
-      fix.
-- [ ] 8 LSP for TS/JS in a worker, lazy-loaded.
-- [ ] 9 Markdown block component: tables, top+bottom sticky scrollbars, fullscreen,
-      wrap, mermaid, SVG, zoom/pan in fullscreen.
-- [ ] 10 Home page with remembered projects, safe project close.
-- [ ] 11 No-wrap code overflow: thin horizontal scrollbar at the bottom.
+      fix. (Chrome: O(n) tree build + virtualized tree fixed the freeze; Firefox
+      still unverified.)
+- [x] 8 LSP for TS/JS in a worker, lazy-loaded.
+- [x] 9 Markdown block component: tables, top+bottom sticky scrollbars, fullscreen,
+      wrap, mermaid, SVG, zoom/pan in fullscreen. (Code blocks highlight with hljs;
+      LSP applies to opened files.)
+- [ ] 10 Home page with remembered projects, safe project close. (Home page, recents
+      list and safe close done; reopening a remembered project needs a real
+      permission prompt, i.e. an owner check.)
+- [x] 11 No-wrap code overflow: thin horizontal scrollbar at the bottom.
 - [x] 12 Active file highlighted in the sidebar.
-- [ ] 13 Rename files and folders in the sidebar.
+- [ ] 13 Rename files and folders in the sidebar. (Folder rename confirmed in Chrome;
+      real on-disk rename still to test with item 5 on `/projects/ecom-v0`.)
 - [x] 14 Sidebar left/right and draggable width (clamped, persisted).
 - [ ] 15 Hardcoded-value audit: move colors, sizes and limits to tokens/constants.
 
 ## Verification gates
 
-- [ ] `pnpm lint`
-- [ ] `pnpm typecheck`
-- [ ] `pnpm test:run`
-- [ ] `pnpm build`
-- [ ] Browser smoke on Chromium; Firefox/Safari fallback check.
+- [x] `pnpm lint`
+- [x] `pnpm typecheck`
+- [x] `pnpm test:run`
+- [x] `pnpm build`
+- [ ] Browser smoke on Chromium; Firefox/Safari fallback check. (Chromium done;
+      Firefox pending.)
 
 ## Decisions
 
@@ -49,3 +57,7 @@ verification. History stays at the bottom, one line per shipped pass.
   CI. PR #1 squash `3ee3249` on `dev`.
 - 2026-12-18 UI pass: Tailwind + shadcn/Base UI, lazy directory loading, browser-verified
   layout, 104 tests. Commit `7643f23` on `dev`.
+- 2026-12-18 owner batch: per-file zoom widget, tab/tree drag, move/rename engine, home
+  page + recents, markdown blocks, LSP (TS/JS, lazy Monaco), virtualization, fonts,
+  colored icons, sidebar placement/width, no-wrap scrollbar, 172 tests. Commit
+  `fd868ad` on `dev` (not pushed yet).

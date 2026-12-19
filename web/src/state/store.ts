@@ -356,6 +356,24 @@ function applyMove(from: string, to: string): void {
   })
 }
 
+/** Debounce for session writes: a burst of tab or tree changes becomes one write. */
+const SESSION_PERSIST_DELAY_MS = 150
+
+let sessionPersistTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Queues a session snapshot after the current burst of changes. The timer
+ * callback runs after Solid applies the batch, so it sees the final state;
+ * `persistSession` itself skips while a root switch is applying.
+ */
+function scheduleSessionPersist(): void {
+  if (sessionPersistTimer !== undefined) clearTimeout(sessionPersistTimer)
+  sessionPersistTimer = setTimeout(() => {
+    sessionPersistTimer = undefined
+    actions.persistSession()
+  }, SESSION_PERSIST_DELAY_MS)
+}
+
 export const actions = {
   async loadInfo(): Promise<void> {
     try {
@@ -529,6 +547,7 @@ export const actions = {
     setState((s) => {
       s.expanded[path] = open
     })
+    scheduleSessionPersist()
     if (open) await actions.loadDir(path)
   },
 
@@ -544,6 +563,7 @@ export const actions = {
     try {
       await api.move(from, to)
       applyMove(from, to)
+      scheduleSessionPersist()
       update({ status: `moved ${from} → ${to}` })
       return true
     } catch (err) {
@@ -555,6 +575,7 @@ export const actions = {
   async openFile(path: string): Promise<void> {
     if (tabOf(path)) {
       update({ active: path })
+      scheduleSessionPersist()
       return
     }
     try {
@@ -563,12 +584,14 @@ export const actions = {
         s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
         s.active = path
       })
+      scheduleSessionPersist()
     } catch (err) {
       update({ status: `open ${path} failed: ${(err as Error).message}` })
     }
   },
 
   closeTab(path: string): void {
+    if (!tabOf(path)) return
     setState((s) => {
       const index = s.tabs.findIndex((t) => t.path === path)
       if (index < 0) return
@@ -578,10 +601,12 @@ export const actions = {
         s.active = next?.path ?? null
       }
     })
+    scheduleSessionPersist()
   },
 
   activate(path: string): void {
     update({ active: path })
+    scheduleSessionPersist()
   },
 
   /** Moves tab `from` before tab `to` (drag and drop on the tab strip). */
@@ -594,6 +619,7 @@ export const actions = {
       const target = s.tabs.findIndex((t) => t.path === to)
       s.tabs.splice(target < 0 ? s.tabs.length : target, 0, tab)
     })
+    scheduleSessionPersist()
   },
 
   setDoc(path: string, doc: string): void {
@@ -613,7 +639,9 @@ export const actions = {
 
   toggleMode(path: string): void {
     const tab = tabOf(path)
-    if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
+    if (!tab) return
+    patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
+    scheduleSessionPersist()
   },
 
   /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), snapped to the FILE_ZOOM grid. */

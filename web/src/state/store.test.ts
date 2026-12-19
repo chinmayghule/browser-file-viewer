@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { actions, api, isDirty, isMarkdown, store, type Tab } from './store'
 import { FILE_ZOOM } from '../lib/constants'
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
@@ -6,18 +6,28 @@ import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
 // Tabs are only created through openFile, so the network client is stubbed.
 // The store is a module singleton: every test starts from no tabs.
 beforeEach(() => {
+  // Session writes are debounced with setTimeout; fake only that so tests can
+  // run the queued write deterministically and no timer leaks across tests.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.restoreAllMocks()
   for (const tab of [...store.tabs]) actions.closeTab(tab.path)
+  vi.clearAllTimers()
   actions.resetSettings()
   actions.setLspEnabled(true)
   if (!store.sidebarOpen) actions.toggleSidebar()
   for (const path of Object.keys(store.fileZooms)) delete store.fileZooms[path]
+  for (const path of Object.keys(store.expanded)) if (path) delete store.expanded[path]
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
   vi.spyOn(api, 'list').mockResolvedValue([])
   vi.spyOn(api, 'info').mockResolvedValue({ root: '/repo', name: 'repo' })
   vi.spyOn(api, 'move').mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 async function open(...paths: string[]): Promise<void> {
@@ -218,6 +228,40 @@ describe('persistSession', () => {
         expanded: ['', 'src'],
       },
     })
+  })
+})
+
+describe('session persistence on change', () => {
+  const storedSession = () => JSON.parse(localStorage.getItem('bfv-sessions') ?? 'null')
+
+  it('writes the session when a tab opens', async () => {
+    await actions.loadInfo()
+    await open('a.txt')
+    vi.runAllTimers()
+
+    expect(storedSession()).toEqual({
+      '/repo': { root: '/repo', tabs: [{ path: 'a.txt', mode: 'edit' }], active: 'a.txt', expanded: [''] },
+    })
+  })
+
+  it('writes the session when a tab closes', async () => {
+    await actions.loadInfo()
+    await open('a.txt', 'b.txt')
+    vi.runAllTimers()
+
+    actions.closeTab('a.txt')
+    vi.runAllTimers()
+
+    expect(storedSession()['/repo'].tabs).toEqual([{ path: 'b.txt', mode: 'edit' }])
+    expect(storedSession()['/repo'].active).toBe('b.txt')
+  })
+
+  it('writes the session when a directory expands', async () => {
+    await actions.loadInfo()
+    await actions.toggleDir('src')
+    vi.runAllTimers()
+
+    expect(storedSession()['/repo'].expanded).toEqual(['', 'src'])
   })
 })
 

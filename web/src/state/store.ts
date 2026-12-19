@@ -284,21 +284,23 @@ export const actions = {
     if (open) await actions.loadDir(path)
   },
 
-  /** Renames one entry in place; `name` is the new base name. */
-  renameEntry(path: string, name: string): Promise<void> {
+  /** Renames one entry in place; `name` is the new base name. Resolves true on success. */
+  renameEntry(path: string, name: string): Promise<boolean> {
     const parent = parentOf(path)
     return actions.moveEntry(path, parent ? `${parent}/${name}` : name)
   },
 
-  /** Moves or renames one entry to the full destination path. */
-  async moveEntry(from: string, to: string): Promise<void> {
-    if (!from || !to || from === to) return
+  /** Moves or renames one entry to the full destination path. Resolves true on success. */
+  async moveEntry(from: string, to: string): Promise<boolean> {
+    if (!from || !to || from === to) return false
     try {
       await api.move(from, to)
       applyMove(from, to)
       update({ status: `moved ${from} → ${to}` })
+      return true
     } catch (err) {
       update({ status: `move ${from} failed: ${(err as Error).message}` })
+      return false
     }
   },
 

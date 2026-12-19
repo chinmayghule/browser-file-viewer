@@ -1,13 +1,20 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
 )
@@ -19,11 +26,21 @@ func newTestServer(t *testing.T) (*Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(root, "secret-token"), dir
+	s, err := New(root, "secret-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s, dir
 }
 
 func do(t *testing.T, h http.Handler, method, target, body string, mod func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
+	return doRequest(h, method, target, body, mod)
+}
+
+// doRequest is the goroutine-safe form: it never touches *testing.T.
+func doRequest(h http.Handler, method, target, body string, mod func(*http.Request)) *httptest.ResponseRecorder {
 	var r *http.Request
 	if body != "" {
 		r = httptest.NewRequest(method, target, strings.NewReader(body))
@@ -339,4 +356,355 @@ func TestFileErrors(t *testing.T) {
 			t.Errorf("%s = %d, want %d", c.name, w.Code, c.want)
 		}
 	}
+}
+
+// dialWS opens the event socket against s and waits until the hub sees it.
+func dialWS(t *testing.T, s *Server) *websocket.Conn {
+	t.Helper()
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?token=secret-token"
+	c, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.CloseNow() })
+	deadline := time.Now().Add(2 * time.Second)
+	for s.Hub().Clients() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if s.Hub().Clients() == 0 {
+		t.Fatal("websocket client did not connect")
+	}
+	return c
+}
+
+// waitWSMessage reads until a message matches, failing after the read timeout.
+func waitWSMessage(t *testing.T, c *websocket.Conn, match func(map[string]any) bool) map[string]any {
+	t.Helper()
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, data, err := c.Read(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("ws read: %v", err)
+		}
+		var msg map[string]any
+		if err := json.Unmarshal(data, &msg); err != nil {
+			t.Fatalf("ws message %q: %v", data, err)
+		}
+		if match(msg) {
+			return msg
+		}
+	}
+}
+
+func TestBrowseEndpoint(t *testing.T) {
+	s, _ := newTestServer(t)
+	h := s.Handler()
+	dir := t.TempDir()
+	for _, name := range []string{"zeta", "Alpha", "beta", ".hidden"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do(t, h, "GET", "/api/browse?path="+url.QueryEscape(dir), "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("browse = %d (%s)", w.Code, w.Body.String())
+	}
+	var got browseListing
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != dir {
+		t.Fatalf("path = %q, want %q", got.Path, dir)
+	}
+	if got.Parent != filepath.Dir(dir) {
+		t.Fatalf("parent = %q, want %q", got.Parent, filepath.Dir(dir))
+	}
+	want := []string{".hidden", "Alpha", "beta", "zeta"} // dirs only, name-sorted, nothing skipped
+	if len(got.Dirs) != len(want) {
+		t.Fatalf("dirs = %+v, want %v", got.Dirs, want)
+	}
+	for i, name := range want {
+		if got.Dirs[i].Name != name {
+			t.Fatalf("dirs[%d].name = %q, want %q", i, got.Dirs[i].Name, name)
+		}
+		if got.Dirs[i].Path != filepath.Join(dir, name) {
+			t.Fatalf("dirs[%d].path = %q, want %q", i, got.Dirs[i].Path, filepath.Join(dir, name))
+		}
+	}
+
+	// No path: the picker starts at the user's home directory.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	w = do(t, h, "GET", "/api/browse", "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("browse home = %d (%s)", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != home {
+		t.Fatalf("default path = %q, want home %q", got.Path, home)
+	}
+}
+
+func TestBrowseEndpointErrors(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	file := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		target string
+		mod    func(*http.Request)
+		want   int
+	}{
+		{"relative", "/api/browse?path=sub", auth, http.StatusBadRequest},
+		{"file", "/api/browse?path=" + url.QueryEscape(file), auth, http.StatusBadRequest},
+		{"missing", "/api/browse?path=" + url.QueryEscape(filepath.Join(dir, "nope")), auth, http.StatusNotFound},
+		{"no token", "/api/browse", nil, http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		if w := do(t, h, "GET", c.target, "", c.mod); w.Code != c.want {
+			t.Errorf("%s = %d, want %d (%s)", c.name, w.Code, c.want, w.Body.String())
+		}
+	}
+}
+
+func TestRootSwitch(t *testing.T) {
+	s, oldDir := newTestServer(t)
+	newDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(oldDir, "old.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := dialWS(t, s)
+
+	s.mu.RLock()
+	oldWatcher, oldLSP := s.watcher, s.lsp
+	s.mu.RUnlock()
+
+	body, err := json.Marshal(map[string]string{"path": newDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := do(t, s.Handler(), "POST", "/api/root", string(body), auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("switch = %d (%s)", w.Code, w.Body.String())
+	}
+	var switched map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &switched); err != nil {
+		t.Fatal(err)
+	}
+	wantRoot, err := filepath.EvalSymlinks(newDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if switched["root"] != wantRoot {
+		t.Fatalf("root = %q, want %q", switched["root"], wantRoot)
+	}
+
+	// The switch is broadcast to connected clients.
+	msg := waitWSMessage(t, c, func(m map[string]any) bool { return m["type"] == "root" })
+	if msg["root"] != wantRoot {
+		t.Fatalf("root event = %+v, want %q", msg, wantRoot)
+	}
+
+	// The watcher and the LSP manager were replaced (the old ones are closed).
+	s.mu.RLock()
+	newWatcher, newLSP := s.watcher, s.lsp
+	s.mu.RUnlock()
+	if newWatcher == oldWatcher {
+		t.Fatal("watcher was not restarted")
+	}
+	if newLSP == oldLSP {
+		t.Fatal("lsp manager was not reset")
+	}
+
+	// Endpoints now resolve in the new root.
+	if w := do(t, s.Handler(), "GET", "/api/file?path=old.txt", "", auth); w.Code != http.StatusNotFound {
+		t.Fatalf("old root file = %d, want 404", w.Code)
+	}
+	if w := do(t, s.Handler(), "GET", "/api/file?path=new.txt", "", auth); w.Code != http.StatusOK || w.Body.String() != "new" {
+		t.Fatalf("new root file = %d %q", w.Code, w.Body.String())
+	}
+	w = do(t, s.Handler(), "GET", "/api/info", "", auth)
+	var info map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["root"] != wantRoot {
+		t.Fatalf("info root = %q, want %q", info["root"], wantRoot)
+	}
+
+	// The restarted watcher reports changes under the new root.
+	if err := os.WriteFile(filepath.Join(newDir, "fresh.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitWSMessage(t, c, func(m map[string]any) bool {
+		if m["type"] != "fs" {
+			return false
+		}
+		events, _ := m["events"].([]any)
+		for _, e := range events {
+			ev, _ := e.(map[string]any)
+			if ev["path"] == "fresh.txt" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestRootSwitchErrors(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	file := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "nope")
+
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"relative", `{"path":"sub"}`, http.StatusBadRequest},
+		{"file", fmt.Sprintf(`{"path":%q}`, file), http.StatusBadRequest},
+		{"missing", fmt.Sprintf(`{"path":%q}`, missing), http.StatusNotFound},
+		{"empty", `{}`, http.StatusBadRequest},
+		{"bad json", `{`, http.StatusBadRequest},
+	}
+	for _, c := range cases {
+		if w := do(t, h, "POST", "/api/root", c.body, auth); w.Code != c.want {
+			t.Errorf("%s = %d, want %d (%s)", c.name, w.Code, c.want, w.Body.String())
+		}
+	}
+	if w := do(t, h, "POST", "/api/root", `{"path":"/tmp"}`, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("no token = %d, want 401", w.Code)
+	}
+}
+
+func TestNoRoot(t *testing.T) {
+	s, err := New(nil, "secret-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	h := s.Handler()
+
+	cases := []struct {
+		method string
+		target string
+		body   string
+	}{
+		{"GET", "/api/tree", ""},
+		{"GET", "/api/file?path=a.txt", ""},
+		{"PUT", "/api/file?path=a.txt", "x"},
+		{"POST", "/api/move?from=a&to=b", ""},
+		{"GET", "/api/raw?path=a.txt", ""},
+		{"GET", "/api/search?q=x", ""},
+	}
+	for _, c := range cases {
+		w := do(t, h, c.method, c.target, c.body, auth)
+		if w.Code != http.StatusConflict {
+			t.Errorf("%s %s = %d, want 409 (%s)", c.method, c.target, w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "no project root open") {
+			t.Errorf("%s %s error = %q", c.method, c.target, w.Body.String())
+		}
+	}
+
+	w := do(t, h, "GET", "/api/info", "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("info = %d", w.Code)
+	}
+	var info map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["root"] != "" || info["name"] != "" {
+		t.Fatalf("info without root = %+v", info)
+	}
+
+	// Browse and root switch still work without an active root.
+	if w := do(t, h, "GET", "/api/browse?path="+url.QueryEscape(t.TempDir()), "", auth); w.Code != http.StatusOK {
+		t.Fatalf("browse without root = %d (%s)", w.Code, w.Body.String())
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"path": dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, h, "POST", "/api/root", string(body), auth); w.Code != http.StatusOK {
+		t.Fatalf("root switch = %d (%s)", w.Code, w.Body.String())
+	}
+	if w := do(t, h, "GET", "/api/file?path=a.txt", "", auth); w.Code != http.StatusOK || w.Body.String() != "a" {
+		t.Fatalf("file after switch = %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestConcurrentRootSwitchAndRead(t *testing.T) {
+	s, _ := newTestServer(t)
+	h := s.Handler()
+	dirs := []string{t.TempDir(), t.TempDir()}
+	for i, dir := range dirs {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				for _, target := range []string{"/api/tree", "/api/info", "/api/file?path=f0.txt"} {
+					w := doRequest(h, "GET", target, "", auth)
+					// f0.txt exists only in dirs[0]: 404 is fine after a switch.
+					if w.Code != http.StatusOK && w.Code != http.StatusNotFound {
+						t.Errorf("%s = %d (%s)", target, w.Code, w.Body.String())
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	for i := 0; i < 10; i++ {
+		body, err := json.Marshal(map[string]string{"path": dirs[i%2]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := doRequest(h, "POST", "/api/root", string(body), auth); w.Code != http.StatusOK {
+			t.Fatalf("switch %d = %d (%s)", i, w.Code, w.Body.String())
+		}
+	}
+	close(stop)
+	wg.Wait()
 }

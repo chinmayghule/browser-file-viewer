@@ -1,9 +1,8 @@
-// Command bfv serves a local code editor for one project directory.
+// Command bfv serves a local code editor; the project root is optional and can
+// be switched at runtime from the UI.
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/server"
-	"github.com/chinmayghule/browser-file-viewer/server/internal/watch"
 )
 
 func main() {
@@ -22,13 +20,14 @@ func main() {
 	open := flag.Bool("open", true, "open the browser after starting")
 	flag.Parse()
 
-	dir := "."
+	// No positional directory: start rootless and let the UI pick a folder.
+	var root *fsops.Root
 	if flag.NArg() > 0 {
-		dir = flag.Arg(0)
-	}
-	root, err := fsops.NewRoot(dir)
-	if err != nil {
-		log.Fatal(err)
+		var err error
+		root, err = fsops.NewRoot(flag.Arg(0))
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	host, _, err := net.SplitHostPort(*addr)
@@ -42,27 +41,23 @@ func main() {
 
 	token := server.NewToken()
 	url := fmt.Sprintf("http://%s/?token=%s", ln.Addr(), token)
-	fmt.Println("bfv serving", root.Path())
+	if root != nil {
+		fmt.Println("bfv serving", root.Path())
+	} else {
+		fmt.Println("bfv serving (no project root; pick one in the UI)")
+	}
 	fmt.Println("open", url)
 	if *open {
 		openBrowser(url)
 	}
 
-	srv := server.New(root, token)
-	watcher, err := watch.New(root.Path(), func(events []watch.Event) {
-		data, err := json.Marshal(map[string]any{"type": "fs", "events": events})
-		if err != nil {
-			return
-		}
-		srv.Hub().Broadcast(context.Background(), data)
-	})
+	srv, err := server.New(root, token)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	httpSrv := &http.Server{Handler: srv.Handler()}
 	err = httpSrv.Serve(ln)
-	watcher.Close()
 	srv.Close()
 	log.Fatal(err)
 }

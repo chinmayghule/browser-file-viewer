@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from 'solid-js'
-import { EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -35,8 +35,8 @@ export function Editor(props: Props) {
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
   const states = new Map<string, EditorState>()
+  const langCompartment = new Compartment()
   let shown = ''
-  let seq = 0
 
   const theme = EditorView.theme({
     '&': { height: '100%' },
@@ -44,8 +44,7 @@ export function Editor(props: Props) {
     '.cm-content': { minHeight: '100%' },
   })
 
-  const makeState = (path: string, doc: string, language: Extension, lsp: Extension): EditorState => {
-    const hasLSP = Array.isArray(lsp) ? lsp.length > 0 : true
+  const makeState = (path: string, doc: string): EditorState => {
     return EditorState.create({
       doc,
       extensions: [
@@ -57,9 +56,6 @@ export function Editor(props: Props) {
         indentOnInput(),
         bracketMatching(),
         highlightSelectionMatches(),
-        // With LSP, its autocompletion override must win; a plain one would
-        // take precedence and discard the LSP completion source.
-        ...(hasLSP ? [] : [autocompletion()]),
         keymap.of([
           ...defaultKeymap,
           ...historyKeymap,
@@ -76,8 +72,12 @@ export function Editor(props: Props) {
             },
           },
         ]),
-        language,
-        lsp,
+        // Language and LSP load asynchronously and are swapped in here; the
+        // state itself is installed synchronously so early keystrokes land.
+        langCompartment.of([]),
+        // After the compartment, so an LSP completion source (inside it)
+        // takes precedence; without LSP this is the only one.
+        autocompletion(),
         ...(store.settings.wordWrap ? [EditorView.lineWrapping] : []),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) props.onChange(path, u.state.doc.toString())
@@ -92,36 +92,38 @@ export function Editor(props: Props) {
     })
   }
 
-  const show = async (path: string, doc: string): Promise<void> => {
+  const loadLanguage = async (path: string, state: EditorState): Promise<void> => {
+    const desc = LanguageDescription.matchFilename(languages, path)
+    const [language, lsp] = await Promise.all([desc ? desc.load() : [], lspExtensionFor(path)])
+    if (states.get(path) !== state) return // a newer state for this tab won
+    const effects = langCompartment.reconfigure([language, lsp])
+    states.set(path, state.update({ effects }).state)
+    if (view && shown === path && view.state === state) view.dispatch({ effects })
+  }
+
+  const show = (path: string, doc: string): void => {
     if (!host) return
     view ??= new EditorView({ parent: host })
     const current = view
-    const my = ++seq
     if (shown && shown !== path) states.set(shown, current.state)
     shown = path
     for (const p of [...states.keys()]) {
       if (!props.openTabs.includes(p)) states.delete(p)
     }
-    let state = states.get(path)
-    if (!state) {
-      const desc = LanguageDescription.matchFilename(languages, path)
-      const [language, lsp] = await Promise.all([desc ? desc.load() : [], lspExtensionFor(path)])
-      if (my !== seq) return // a newer tab switch won the race
-      state = makeState(path, doc, language, lsp)
-      states.set(path, state)
-    }
-    if (my !== seq) return
+    const state = states.get(path) ?? makeState(path, doc)
+    states.set(path, state)
     current.setState(state)
     current.focus()
     const head = state.selection.main.head
     const line = state.doc.lineAt(head)
     props.onCursor(line.number, head - line.from + 1)
+    void loadLanguage(path, state)
   }
 
   createEffect(
     () => props.path,
     (path) => {
-      void show(path, props.doc)
+      show(path, props.doc)
     },
   )
 
@@ -134,7 +136,7 @@ export function Editor(props: Props) {
       if (!view || !shown || shown !== path) return
       if (doc === view.state.doc.toString()) return
       states.delete(path)
-      void show(path, doc)
+      show(path, doc)
     },
   )
 
@@ -150,7 +152,7 @@ export function Editor(props: Props) {
         return
       }
       states.clear()
-      if (shown) void show(shown, props.doc)
+      if (shown) show(shown, props.doc)
     },
   )
 

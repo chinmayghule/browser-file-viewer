@@ -16,6 +16,7 @@ const THEME_OPTIONS: { value: SettingsType['theme']; label: string }[] = [
 ]
 
 const FONT_FAMILIES: { value: SettingsType['fontFamily']; label: string }[] = [
+  { value: 'cascadia', label: 'Cascadia Code' },
   { value: 'inter', label: 'Inter' },
   { value: 'system', label: 'System' },
 ]
@@ -194,7 +195,7 @@ export function Settings() {
             />
           </Field>
 
-          <Field label="Interface font">
+          <Field label="Editor font">
             <Select
               value={s().fontFamily}
               items={FONT_FAMILIES}
@@ -202,7 +203,7 @@ export function Settings() {
                 if (value) actions.setSetting('fontFamily', value as SettingsType['fontFamily'])
               }}
             >
-              <SelectTrigger class="w-full" aria-label="Interface font">
+              <SelectTrigger class="w-full" aria-label="Editor font">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

@@ -237,6 +237,7 @@ describe('settings boot', () => {
     expect(fresh.store.settings.fontSize).toBe(20)
     expect(fresh.store.settings.wordWrap).toBe(false)
     expect(fresh.store.settings.readingFont).toBe('system')
+    expect(fresh.store.settings.fontFamily).toBe('cascadia')
     expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
     expect(fresh.store.lspEnabled).toBe(true)
     expect(fresh.store.sidebarOpen).toBe(true)
@@ -274,6 +275,16 @@ describe('settings boot', () => {
     expect(fresh.store.settings.fontSize).toBe(32)
     expect(fresh.store.settings.zoom).toBe(0.5)
     expect(fresh.store.settings.sidebarWidth).toBe(480)
+  })
+
+  it('keeps a known editor font and falls back from an unknown one', async () => {
+    localStorage.setItem('bfv-settings', JSON.stringify({ settings: { fontFamily: 'inter' } }))
+    vi.resetModules()
+    expect((await import('./store')).store.settings.fontFamily).toBe('inter')
+
+    localStorage.setItem('bfv-settings', JSON.stringify({ settings: { fontFamily: 'comic-sans' } }))
+    vi.resetModules()
+    expect((await import('./store')).store.settings.fontFamily).toBe('cascadia')
   })
 
   it('falls back to defaults on unparseable storage', async () => {

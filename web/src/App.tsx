@@ -9,7 +9,7 @@ import { ViewerHeader } from './components/ViewerHeader'
 import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
 import { Home } from './components/Home'
-import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, SIDEBAR_WIDTH } from './lib/constants'
 import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
 
 /** True while focus is in a field or the editor: app zoom must not fire there. */
@@ -108,7 +108,6 @@ export default function App() {
         store.settings.fontSize,
         store.settings.zoom,
         store.settings.sidebarWidth,
-        store.settings.fontFamily,
         store.settings.wordWrap,
         store.settings.sidebarSide,
         schemeDark(),
@@ -121,7 +120,6 @@ export default function App() {
       root.style.colorScheme = dark ? 'dark' : 'light'
       root.style.setProperty('--editor-font', `${settings.fontSize}px`)
       root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
-      document.body.style.fontFamily = FONT_STACKS[settings.fontFamily]
       const app = document.getElementById('root')
       if (app) app.style.zoom = String(settings.zoom)
       actions.persistSettings()

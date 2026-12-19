@@ -230,6 +230,25 @@ test('zooms the app with Ctrl+= and resets with Ctrl+0', async ({ page }) => {
   await expect.poll(zoom).toBe(1)
 })
 
+test('applies the editor font setting live', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  const scroller = page.locator('.cm-scroller')
+  await expect(scroller).toBeVisible()
+  const fontFamily = () => scroller.evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(await fontFamily()).toContain('Cascadia Code')
+
+  await page.keyboard.press('Control+,')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Editor font' }).click()
+  await page.getByRole('option', { name: 'Inter' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Applied through the font compartment: no reopen, no reload.
+  await expect.poll(fontFamily).toContain('Inter Variable')
+})
+
 test('opens settings and rebinds a shortcut', async ({ page }) => {
   await page.goto(url)
   await page.keyboard.press('Control+,')

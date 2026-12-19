@@ -2,7 +2,7 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
-import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, FONT_STACKS, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -56,8 +56,8 @@ export type Settings = {
   zoom: number
   /** Sidebar width in px. */
   sidebarWidth: number
-  /** UI font: Inter Variable (like the old app) or the system stack. */
-  fontFamily: 'inter' | 'system'
+  /** Editor (file) font: Cascadia Code, Inter or the system stack. */
+  fontFamily: keyof typeof FONT_STACKS
   /** Reading-pane font for the markdown preview. */
   readingFont: 'system' | 'serif' | 'monospace'
   /** Soft-wraps long lines in the editor. */
@@ -76,7 +76,7 @@ const defaultSettings: Settings = {
   fontSize: 14,
   zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
-  fontFamily: 'inter',
+  fontFamily: 'cascadia',
   readingFont: 'system',
   wordWrap: true,
   sidebarSide: 'left',
@@ -102,6 +102,7 @@ function mergeSettings(raw?: Partial<Settings>): Settings {
     shortcuts: { ...DEFAULT_SHORTCUTS, ...raw?.shortcuts },
   }
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback)
+  if (!(merged.fontFamily in FONT_STACKS)) merged.fontFamily = defaultSettings.fontFamily
   merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
   merged.zoom = clampAppZoom(finite(merged.zoom, defaultSettings.zoom))
   merged.sidebarWidth = clamp(finite(merged.sidebarWidth, defaultSettings.sidebarWidth), SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max)

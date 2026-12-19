@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from 'solid-js'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorState, type StateEffect } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -15,6 +15,7 @@ import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
+import { FONT_STACKS } from '../lib/constants'
 import { lspExtensionFor } from '../lib/lsp'
 import { store } from '../state/store'
 
@@ -55,7 +56,7 @@ const syntaxHighlight = HighlightStyle.define([
 /** Chrome colors come from the same tokens as the rest of the app. */
 const baseTheme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'var(--background)', color: 'var(--foreground)' },
-  '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
+  '.cm-scroller': { overflow: 'auto', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
   '.cm-content': { minHeight: '100%', caretColor: 'var(--highlight)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--highlight)', borderLeftWidth: '2px' },
   '.cm-gutters': { backgroundColor: 'var(--background)', color: 'var(--muted-foreground)', borderRight: '1px solid var(--border)' },
@@ -81,6 +82,10 @@ const isDark = () => document.documentElement.classList.contains('dark')
 /** The dark facet is what CodeMirror's own base styles read. */
 const themeExtensions = (dark: boolean) => [EditorView.darkTheme.of(dark)]
 
+/** The editor font lives in its own compartment so the setting applies live. */
+const fontTheme = (family: keyof typeof FONT_STACKS) =>
+  EditorView.theme({ '.cm-scroller': { fontFamily: FONT_STACKS[family] } })
+
 /**
  * One EditorView for the whole app; each tab keeps its own EditorState
  * (undo history, selection, LSP plugin) in a map keyed by path.
@@ -91,6 +96,7 @@ export function Editor(props: Props) {
   const states = new Map<string, EditorState>()
   const langCompartment = new Compartment()
   const themeCompartment = new Compartment()
+  const fontCompartment = new Compartment()
   let shown = ''
 
   const makeState = (path: string, doc: string): EditorState => {
@@ -138,14 +144,14 @@ export function Editor(props: Props) {
         }),
         syntaxHighlighting(syntaxHighlight),
         themeCompartment.of(themeExtensions(isDark())),
+        fontCompartment.of(fontTheme(store.settings.fontFamily)),
         baseTheme,
       ],
     })
   }
 
-  /** Re-apply the theme facet to every cached tab state, live. */
-  const applyTheme = (dark: boolean) => {
-    const effects = themeCompartment.reconfigure(themeExtensions(dark))
+  /** Reconfigures a compartment on the visible view and every cached tab state. */
+  const applyToStates = (effects: StateEffect<unknown>) => {
     if (view && shown) {
       view.dispatch({ effects })
       states.set(shown, view.state)
@@ -156,6 +162,9 @@ export function Editor(props: Props) {
     }
   }
 
+  /** Re-apply the theme facet to every cached tab state, live. */
+  const applyTheme = (dark: boolean) => applyToStates(themeCompartment.reconfigure(themeExtensions(dark)))
+
   // The app toggles `.dark` on <html>; follow it without a rebuild.
   createEffect(
     () => document.documentElement,
@@ -164,6 +173,13 @@ export function Editor(props: Props) {
       observer.observe(root, { attributes: true, attributeFilter: ['class'] })
       onCleanup(() => observer.disconnect())
     },
+  )
+
+  // The font is a compartment, so a settings change retypes every cached tab
+  // (and the visible one) without rebuilding any editor state.
+  createEffect(
+    () => store.settings.fontFamily,
+    (family) => applyToStates(fontCompartment.reconfigure(fontTheme(family))),
   )
 
   const loadLanguage = async (path: string, state: EditorState): Promise<void> => {

@@ -16,6 +16,20 @@
   --highlight: #2563eb;
   --dir: #d97706;
 
+  /* Editor syntax tokens: GitHub-like on light. */
+  --syntax-keyword: #cf222e;
+  --syntax-string: #0a3069;
+  --syntax-number: #0550ae;
+  --syntax-comment: #6e7781;
+  --syntax-function: #8250df;
+  --syntax-type: #953800;
+  --syntax-property: #0550ae;
+  --syntax-variable: #24292f;
+  --syntax-punctuation: #57606a;
+  --syntax-heading: #0550ae;
+  --syntax-link: #0969da;
+  --syntax-invalid: #cf222e;
+
   /* Feedback colors (banners, copy buttons, mermaid errors). */
   --warning-bg: #3a3000;
   --warning-bg-hover: #4a3d00;
@@ -35,4 +49,18 @@
 .dark {
   --highlight: #93c5fd;
   --dir: #fbbf24;
+
+  /* Editor syntax tokens: GitHub-like on dark. */
+  --syntax-keyword: #ff7b72;
+  --syntax-string: #a5d6ff;
+  --syntax-number: #79c0ff;
+  --syntax-comment: #8b949e;
+  --syntax-function: #d2a8ff;
+  --syntax-type: #ffa657;
+  --syntax-property: #79c0ff;
+  --syntax-variable: #e6edf3;
+  --syntax-punctuation: #8b949e;
+  --syntax-heading: #79c0ff;
+  --syntax-link: #58a6ff;
+  --syntax-invalid: #ffa198;
 }

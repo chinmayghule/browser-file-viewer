@@ -9,7 +9,8 @@ import {
   lineNumbers,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, indentOnInput, LanguageDescription } from '@codemirror/language'
+import { bracketMatching, HighlightStyle, indentOnInput, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
@@ -28,6 +29,59 @@ type Props = {
 }
 
 /**
+ * Token colors resolve from CSS variables, so a theme flip recolors the text
+ * instantly without rebuilding any tab's state.
+ */
+const syntaxHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword], color: 'var(--syntax-keyword)' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp, tags.character, tags.attributeValue], color: 'var(--syntax-string)' },
+  { tag: [tags.number, tags.integer, tags.float, tags.bool, tags.null, tags.atom, tags.unit], color: 'var(--syntax-number)' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: 'var(--syntax-comment)', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName], color: 'var(--syntax-function)' },
+  { tag: [tags.typeName, tags.className, tags.namespace, tags.standard(tags.name)], color: 'var(--syntax-type)' },
+  { tag: [tags.propertyName, tags.attributeName], color: 'var(--syntax-property)' },
+  { tag: [tags.variableName, tags.self, tags.definition(tags.variableName)], color: 'var(--syntax-variable)' },
+  { tag: [tags.tagName, tags.angleBracket], color: 'var(--syntax-keyword)' },
+  { tag: [tags.operator, tags.punctuation, tags.bracket, tags.paren, tags.squareBracket, tags.brace, tags.separator], color: 'var(--syntax-punctuation)' },
+  { tag: [tags.heading, tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], color: 'var(--syntax-heading)', fontWeight: '600' },
+  { tag: tags.strong, fontWeight: '600' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: [tags.link, tags.url], color: 'var(--syntax-link)', textDecoration: 'underline' },
+  { tag: tags.monospace, color: 'var(--syntax-string)' },
+  { tag: [tags.quote, tags.contentSeparator, tags.processingInstruction, tags.meta], color: 'var(--syntax-comment)' },
+  { tag: tags.invalid, color: 'var(--syntax-invalid)' },
+])
+
+/** Chrome colors come from the same tokens as the rest of the app. */
+const baseTheme = EditorView.theme({
+  '&': { height: '100%', backgroundColor: 'var(--background)', color: 'var(--foreground)' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
+  '.cm-content': { minHeight: '100%', caretColor: 'var(--highlight)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--highlight)', borderLeftWidth: '2px' },
+  '.cm-gutters': { backgroundColor: 'var(--background)', color: 'var(--muted-foreground)', borderRight: '1px solid var(--border)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--accent)', color: 'var(--foreground)' },
+  '.cm-activeLine': { backgroundColor: 'color-mix(in oklab, var(--accent) 50%, transparent)' },
+  '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    backgroundColor: 'color-mix(in oklab, var(--highlight) 25%, transparent)',
+  },
+  '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'color-mix(in oklab, var(--highlight) 20%, transparent)',
+    outline: '1px solid color-mix(in oklab, var(--highlight) 45%, transparent)',
+  },
+  '.cm-selectionMatch': { backgroundColor: 'color-mix(in oklab, var(--highlight) 18%, transparent)' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in oklab, var(--dir) 25%, transparent)' },
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'color-mix(in oklab, var(--dir) 50%, transparent)' },
+  '.cm-panels': { backgroundColor: 'var(--sidebar)', color: 'var(--foreground)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-textfield': { backgroundColor: 'var(--background)', border: '1px solid var(--border)', color: 'var(--foreground)' },
+})
+
+const isDark = () => document.documentElement.classList.contains('dark')
+
+/** The dark facet is what CodeMirror's own base styles read. */
+const themeExtensions = (dark: boolean) => [EditorView.darkTheme.of(dark)]
+
+/**
  * One EditorView for the whole app; each tab keeps its own EditorState
  * (undo history, selection, LSP plugin) in a map keyed by path.
  */
@@ -36,13 +90,8 @@ export function Editor(props: Props) {
   let view: EditorView | undefined
   const states = new Map<string, EditorState>()
   const langCompartment = new Compartment()
+  const themeCompartment = new Compartment()
   let shown = ''
-
-  const theme = EditorView.theme({
-    '&': { height: '100%' },
-    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
-    '.cm-content': { minHeight: '100%' },
-  })
 
   const makeState = (path: string, doc: string): EditorState => {
     return EditorState.create({
@@ -87,10 +136,35 @@ export function Editor(props: Props) {
             props.onCursor(line.number, head - line.from + 1)
           }
         }),
-        theme,
+        syntaxHighlighting(syntaxHighlight),
+        themeCompartment.of(themeExtensions(isDark())),
+        baseTheme,
       ],
     })
   }
+
+  /** Re-apply the theme facet to every cached tab state, live. */
+  const applyTheme = (dark: boolean) => {
+    const effects = themeCompartment.reconfigure(themeExtensions(dark))
+    if (view && shown) {
+      view.dispatch({ effects })
+      states.set(shown, view.state)
+    }
+    for (const [path, state] of states) {
+      if (path === shown) continue
+      states.set(path, state.update({ effects }).state)
+    }
+  }
+
+  // The app toggles `.dark` on <html>; follow it without a rebuild.
+  createEffect(
+    () => document.documentElement,
+    (root) => {
+      const observer = new MutationObserver(() => applyTheme(root.classList.contains('dark')))
+      observer.observe(root, { attributes: true, attributeFilter: ['class'] })
+      onCleanup(() => observer.disconnect())
+    },
+  )
 
   const loadLanguage = async (path: string, state: EditorState): Promise<void> => {
     const desc = LanguageDescription.matchFilename(languages, path)

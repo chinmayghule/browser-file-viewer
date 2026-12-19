@@ -1,12 +1,12 @@
 import { createEffect, createSignal, Show } from 'solid-js'
 import { actions, isMarkdown, store } from './state/store'
 import { Tabs } from './components/Tabs'
-import { Tree } from './components/Tree'
+import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { ViewerHeader } from './components/ViewerHeader'
-import { Search } from './components/Search'
+import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
 import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
@@ -159,8 +159,7 @@ export default function App() {
           sidebarRight() ? 'col-start-2 border-l border-border' : 'col-start-1 border-r border-border'
         }`}
       >
-        <Search />
-        <Tree />
+        <Sidebar />
         <div
           class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
             sidebarRight() ? '-left-1' : '-right-1'
@@ -197,7 +196,7 @@ export default function App() {
         <section class="flex min-h-0 flex-1">
           <Show
             when={activeTab()}
-            fallback={<div class="flex flex-1 items-center justify-center text-muted-foreground">Open a file from the tree</div>}
+            fallback={<EmptyState />}
           >
             {(tab) => (
               <Show when={tab().mode === 'preview' && isMarkdown(tab().path)} fallback={

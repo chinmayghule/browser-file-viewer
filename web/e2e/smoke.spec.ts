@@ -248,3 +248,34 @@ test('opens settings and rebinds a shortcut', async ({ page }) => {
     )
     .toBe('Ctrl+f')
 })
+
+test('opens settings from the sidebar header', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Open settings' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('Settings')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('toggles the sidebar from the tab strip', async ({ page }) => {
+  await page.goto(url)
+  const tree = page.getByRole('tree', { name: 'Project files' })
+  await expect(tree).toBeVisible()
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  await expect(tree).toBeHidden()
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  await expect(tree).toBeVisible()
+})
+
+test('closes a tab with the middle mouse button', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  await page.getByRole('treeitem', { name: /README\.md/ }).click()
+  const hello = page.getByRole('tab', { name: /hello\.ts/ })
+  await expect(hello).toBeVisible()
+  await hello.click({ button: 'middle' })
+  await expect(hello).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: /README\.md/ })).toBeVisible()
+})

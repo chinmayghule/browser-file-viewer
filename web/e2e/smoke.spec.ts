@@ -239,17 +239,17 @@ test('applies the editor font setting live', async ({ page }) => {
   const scroller = page.locator('.cm-scroller')
   await expect(scroller).toBeVisible()
   const fontFamily = () => scroller.evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(await fontFamily()).toContain('Cascadia Code')
 
   await page.keyboard.press('Control+,')
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('combobox', { name: 'Editor font' }).click()
-  await page.getByRole('option', { name: 'Inter' }).click()
+  await page.getByRole('option', { name: 'Cascadia Code' }).click()
+  await expect(page.getByRole('option', { name: 'Cascadia Code' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // Applied through the font compartment: no reopen, no reload.
-  await expect.poll(fontFamily).toContain('Inter Variable')
+  await expect.poll(fontFamily).toContain('Cascadia Code')
 })
 
 test('detects indentation and applies settings overrides live', async ({ page }) => {

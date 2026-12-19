@@ -80,7 +80,7 @@ const defaultSettings: Settings = {
   fontSize: 14,
   zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
-  fontFamily: 'cascadia',
+  fontFamily: 'system',
   indentStyle: 'auto',
   indentSize: 'auto',
   readingFont: 'system',

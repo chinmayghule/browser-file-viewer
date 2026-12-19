@@ -241,7 +241,7 @@ describe('settings boot', () => {
     expect(fresh.store.settings.fontSize).toBe(20)
     expect(fresh.store.settings.wordWrap).toBe(false)
     expect(fresh.store.settings.readingFont).toBe('system')
-    expect(fresh.store.settings.fontFamily).toBe('cascadia')
+    expect(fresh.store.settings.fontFamily).toBe('system')
     expect(fresh.store.settings.indentStyle).toBe('auto')
     expect(fresh.store.settings.indentSize).toBe('auto')
     expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
@@ -290,7 +290,7 @@ describe('settings boot', () => {
 
     localStorage.setItem('bfv-settings', JSON.stringify({ settings: { fontFamily: 'comic-sans' } }))
     vi.resetModules()
-    expect((await import('./store')).store.settings.fontFamily).toBe('cascadia')
+    expect((await import('./store')).store.settings.fontFamily).toBe('system')
   })
 
   it('normalizes indentation values from an old blob', async () => {

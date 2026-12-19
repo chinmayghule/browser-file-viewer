@@ -60,6 +60,24 @@ function PanelIcon() {
   )
 }
 
+function HomeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="size-3.5"
+      aria-hidden="true"
+    >
+      <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <polyline points="9 22 9 12 15 12 15 22" />
+    </svg>
+  )
+}
+
 const ICON_BUTTON =
   'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40'
 
@@ -79,6 +97,16 @@ export function Sidebar() {
         <span class="min-w-0 flex-1 truncate text-xs font-semibold" title={store.rootPath || 'Project root'}>
           {projectName()}
         </span>
+        <button
+          type="button"
+          class={ICON_BUTTON}
+          aria-label="Home"
+          aria-pressed={store.homeOpen ? 'true' : 'false'}
+          title="Home"
+          onClick={() => actions.toggleHome()}
+        >
+          <HomeIcon />
+        </button>
         <button
           type="button"
           class={ICON_BUTTON}

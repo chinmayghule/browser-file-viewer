@@ -166,20 +166,22 @@ describe('handleFsEvents', () => {
 })
 
 describe('persistSession', () => {
-  it('writes root, tabs, active and expanded as JSON', async () => {
+  it('writes root, tabs, active and expanded under the root key', async () => {
     await actions.loadInfo()
     await open('notes.md', 'main.go')
     await actions.toggleDir('src')
     actions.persistSession()
 
-    expect(JSON.parse(localStorage.getItem('bfv-session') ?? 'null')).toEqual({
-      root: '/repo',
-      tabs: [
-        { path: 'notes.md', mode: 'preview' },
-        { path: 'main.go', mode: 'edit' },
-      ],
-      active: 'main.go',
-      expanded: ['', 'src'],
+    expect(JSON.parse(localStorage.getItem('bfv-sessions') ?? 'null')).toEqual({
+      '/repo': {
+        root: '/repo',
+        tabs: [
+          { path: 'notes.md', mode: 'preview' },
+          { path: 'main.go', mode: 'edit' },
+        ],
+        active: 'main.go',
+        expanded: ['', 'src'],
+      },
     })
   })
 })
@@ -315,6 +317,99 @@ describe('renameEntry', () => {
 
     expect(paths()).toEqual(['busy.ts'])
     expect(store.status).toContain('failed')
+  })
+})
+
+/** Imports a fresh store instance with the network stubbed, isolated from other tests. */
+async function freshStore() {
+  vi.resetModules()
+  const mod = await import('./store')
+  vi.spyOn(mod.api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
+  vi.spyOn(mod.api, 'list').mockResolvedValue([])
+  vi.spyOn(mod.api, 'info').mockImplementation(async () => {
+    const root = mod.store.rootPath
+    return { root, name: root.split('/').filter(Boolean).pop() ?? '' }
+  })
+  vi.spyOn(mod.api, 'switchRoot').mockImplementation(async (path: string) => ({ root: path }))
+  return mod
+}
+
+describe('per-root sessions', () => {
+  it('keeps one session per root and restores it when switching back', async () => {
+    const { actions, store } = await freshStore()
+
+    await actions.switchRoot('/work/alpha')
+    expect(store.rootPath).toBe('/work/alpha')
+    await actions.openFile('a.ts')
+    actions.persistSession()
+
+    await actions.switchRoot('/work/beta')
+    expect(store.tabs).toHaveLength(0)
+    await actions.openFile('b.ts')
+    actions.persistSession()
+
+    await actions.switchRoot('/work/alpha')
+    expect(store.tabs.map((t) => t.path)).toEqual(['a.ts'])
+    expect(store.active).toBe('a.ts')
+
+    await actions.switchRoot('/work/beta')
+    expect(store.tabs.map((t) => t.path)).toEqual(['b.ts'])
+  })
+
+  it('folds the legacy single session blob into the per-root map', async () => {
+    localStorage.setItem(
+      'bfv-session',
+      JSON.stringify({ root: '/old/root', tabs: [{ path: 'x.ts', mode: 'edit' }], active: 'x.ts', expanded: [''] }),
+    )
+    const mod = await freshStore()
+    vi.mocked(mod.api.info).mockResolvedValue({ root: '/old/root', name: 'root' })
+
+    await mod.actions.boot()
+
+    expect(mod.store.rootPath).toBe('/old/root')
+    expect(mod.store.tabs.map((t) => t.path)).toEqual(['x.ts'])
+  })
+
+  it('caps stored sessions at ten roots, dropping the oldest', async () => {
+    const { actions } = await freshStore()
+    for (let i = 1; i <= 12; i++) await actions.switchRoot(`/work/s${i}`)
+
+    const keys = Object.keys(JSON.parse(localStorage.getItem('bfv-sessions') ?? '{}'))
+    expect(keys).toHaveLength(10)
+    expect(keys).toContain('/work/s12')
+    expect(keys).not.toContain('/work/s1')
+    expect(keys).not.toContain('/work/s2')
+  })
+})
+
+describe('recents', () => {
+  it('records opened folders most-recent-first, deduped and capped', async () => {
+    const { actions, store } = await freshStore()
+    for (let i = 1; i <= 12; i++) await actions.switchRoot(`/work/r${i}`)
+
+    expect(store.recents).toHaveLength(10)
+    expect(store.recents[0].path).toBe('/work/r12')
+    expect(store.recents.some((r) => r.path === '/work/r1')).toBe(false)
+
+    await actions.switchRoot('/work/r5')
+
+    expect(store.recents[0]).toMatchObject({ path: '/work/r5', name: 'r5' })
+    expect(store.recents.filter((r) => r.path === '/work/r5')).toHaveLength(1)
+    expect(store.recents).toHaveLength(10)
+    expect(JSON.parse(localStorage.getItem('bfv-recents') ?? '[]')[0].path).toBe('/work/r5')
+  })
+
+  it('forgets one folder and persists the rest', async () => {
+    const { actions, store } = await freshStore()
+    await actions.switchRoot('/work/keep')
+    await actions.switchRoot('/work/drop')
+
+    actions.forgetRecent('/work/drop')
+
+    expect(store.recents.map((r) => r.path)).toEqual(['/work/keep'])
+    expect(JSON.parse(localStorage.getItem('bfv-recents') ?? '[]')).toEqual([
+      { path: '/work/keep', name: 'keep', at: expect.any(Number) },
+    ])
   })
 })
 

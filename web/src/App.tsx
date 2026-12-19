@@ -8,6 +8,7 @@ import { MarkdownPreview } from './components/MarkdownPreview'
 import { ViewerHeader } from './components/ViewerHeader'
 import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
+import { Home } from './components/Home'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
 import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
 
@@ -24,8 +25,7 @@ export default function App() {
   createEffect(
     () => true,
     () => {
-      void actions.loadDir('')
-      void actions.loadInfo().then(() => actions.restoreSession())
+      void actions.boot()
       const onScheme = (e: MediaQueryListEvent) => setSchemeDark(e.matches)
       media.addEventListener('change', onScheme)
       const onKey = (e: KeyboardEvent) => {
@@ -153,73 +153,90 @@ export default function App() {
   }
 
   return (
-    <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
-      <aside
-        class={`relative row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
-          sidebarRight() ? 'col-start-2 border-l border-border' : 'col-start-1 border-r border-border'
-        }`}
-      >
-        <Sidebar />
-        <div
-          class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
-            sidebarRight() ? '-left-1' : '-right-1'
-          }`}
-          onPointerDown={startResize}
-          aria-hidden="true"
-        />
-      </aside>
-      <div class={`row-start-1 flex min-h-0 min-w-0 flex-col ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
-        <Tabs />
-        <Show when={activeTab()?.changedOnDisk}>
-          <div
-            class="flex items-center gap-3 border-b border-border bg-[var(--warning-bg)] px-3 py-1.5 text-xs text-[var(--warning-fg)]"
-            role="alert"
-          >
-            <span>This file changed on disk while you were editing it.</span>
-            <button
-              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
-              onClick={() => void actions.reloadTab(store.active!)}
-            >
-              Reload from disk
-            </button>
-            <button
-              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
-              onClick={() => actions.dismissChangedOnDisk(store.active!)}
-            >
-              Keep my version
-            </button>
-          </div>
-        </Show>
-        <Show when={activeTab()}>
-          {(tab) => <ViewerHeader tab={tab()} />}
-        </Show>
-        <section class="flex min-h-0 flex-1">
-          <Show
-            when={activeTab()}
-            fallback={<EmptyState />}
-          >
-            {(tab) => (
-              <Show when={tab().mode === 'preview' && isMarkdown(tab().path)} fallback={
-                <Editor
-                  path={tab().path}
-                  doc={tab().doc}
-                  openTabs={store.tabs.map((t) => t.path)}
-                  zoom={tab().zoom}
-                  onChange={actions.setDoc}
-                  onSave={(p) => void actions.save(p)}
-                  onCursor={(line, col) => actions.setCursor(line, col)}
+    <>
+      <Show when={store.booted} fallback={<div class="h-full bg-background" aria-busy="true" />}>
+        {/* Keyed on the root: a switch remounts the shell, so the editor drops
+            its per-tab states and every cached listing goes with it. */}
+        <Show keyed when={store.rootPath} fallback={<Home />}>
+          {(_root) => (
+            <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
+              <aside
+                class={`relative row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
+                  sidebarRight() ? 'col-start-2 border-l border-border' : 'col-start-1 border-r border-border'
+                }`}
+              >
+                <Sidebar />
+                <div
+                  class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
+                    sidebarRight() ? '-left-1' : '-right-1'
+                  }`}
+                  onPointerDown={startResize}
+                  aria-hidden="true"
                 />
-              }>
-                <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
-              </Show>
-            )}
-          </Show>
-        </section>
-      </div>
-      <div class={`row-start-2 ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
-        <StatusBar />
-      </div>
+              </aside>
+              <div class={`row-start-1 flex min-h-0 min-w-0 flex-col ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
+                <Show
+                  when={store.homeOpen}
+                  fallback={
+                    <>
+                      <Tabs />
+                      <Show when={activeTab()?.changedOnDisk}>
+                        <div
+                          class="flex items-center gap-3 border-b border-border bg-[var(--warning-bg)] px-3 py-1.5 text-xs text-[var(--warning-fg)]"
+                          role="alert"
+                        >
+                          <span>This file changed on disk while you were editing it.</span>
+                          <button
+                            class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
+                            onClick={() => void actions.reloadTab(store.active!)}
+                          >
+                            Reload from disk
+                          </button>
+                          <button
+                            class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
+                            onClick={() => actions.dismissChangedOnDisk(store.active!)}
+                          >
+                            Keep my version
+                          </button>
+                        </div>
+                      </Show>
+                      <Show when={activeTab()}>{(tab) => <ViewerHeader tab={tab()} />}</Show>
+                      <section class="flex min-h-0 flex-1">
+                        <Show when={activeTab()} fallback={<EmptyState />}>
+                          {(tab) => (
+                            <Show
+                              when={tab().mode === 'preview' && isMarkdown(tab().path)}
+                              fallback={
+                                <Editor
+                                  path={tab().path}
+                                  doc={tab().doc}
+                                  openTabs={store.tabs.map((t) => t.path)}
+                                  zoom={tab().zoom}
+                                  onChange={actions.setDoc}
+                                  onSave={(p) => void actions.save(p)}
+                                  onCursor={(line, col) => actions.setCursor(line, col)}
+                                />
+                              }
+                            >
+                              <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
+                            </Show>
+                          )}
+                        </Show>
+                      </section>
+                    </>
+                  }
+                >
+                  <Home />
+                </Show>
+              </div>
+              <div class={`row-start-2 ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
+                <StatusBar />
+              </div>
+            </div>
+          )}
+        </Show>
+      </Show>
       <Settings />
-    </div>
+    </>
   )
 }

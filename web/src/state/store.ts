@@ -33,6 +33,12 @@ type State = {
   status: string
   searchResults: Match[]
   rootPath: string
+  /** Home screen shown over an open project (the sidebar header's home button). */
+  homeOpen: boolean
+  /** Folders opened before, most recent first. */
+  recents: Recent[]
+  /** False until the first /api/info answers: avoids a home-screen flash. */
+  booted: boolean
   lspEnabled: boolean
   settingsOpen: boolean
   settings: Settings
@@ -126,6 +132,92 @@ function readSettings(): RestoredSettings {
 
 const restored = readSettings()
 
+/** A folder in the home screen's recents list. */
+export type Recent = { path: string; name: string; at: number }
+
+/** What survives a reload for one root: no file contents, only what to reopen. */
+export type Session = {
+  root: string
+  tabs: { path: string; mode: Tab['mode'] }[]
+  active: string | null
+  expanded: string[]
+}
+
+const RECENTS_KEY = 'bfv-recents'
+const MAX_RECENTS = 10
+/** Per-root sessions; the old single blob was 'bfv-session'. */
+const SESSIONS_KEY = 'bfv-sessions'
+const LEGACY_SESSION_KEY = 'bfv-session'
+const MAX_SESSIONS = 10
+
+function readJSON<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : null
+  } catch {
+    return null
+  }
+}
+
+function writeJSON(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // storage full or unavailable: losing this is fine
+  }
+}
+
+/** Recents from storage, most recent first, malformed entries dropped. */
+function readRecents(): Recent[] {
+  const raw = readJSON<Recent[]>(RECENTS_KEY)
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(
+      (r): r is Recent =>
+        !!r && typeof r.path === 'string' && r.path !== '' && typeof r.name === 'string' && Number.isFinite(r.at),
+    )
+    .slice(0, MAX_RECENTS)
+}
+
+/**
+ * Every root's session, keyed by root path. The legacy single blob is folded
+ * in under its root so an upgrade keeps the last project's tabs.
+ */
+function readSessions(): Record<string, Session> {
+  const map = readJSON<Record<string, Session>>(SESSIONS_KEY)
+  if (map && typeof map === 'object' && !Array.isArray(map)) {
+    const clean: Record<string, Session> = {}
+    for (const [root, session] of Object.entries(map)) {
+      if (session && typeof session === 'object' && Array.isArray(session.tabs) && Array.isArray(session.expanded)) {
+        clean[root] = { ...session, root }
+      }
+    }
+    if (Object.keys(clean).length) return clean
+  }
+  const legacy = readJSON<Session>(LEGACY_SESSION_KEY)
+  if (legacy && typeof legacy.root === 'string' && legacy.root && Array.isArray(legacy.tabs)) {
+    return { [legacy.root]: { ...legacy, expanded: legacy.expanded ?? [] } }
+  }
+  return {}
+}
+
+// Kept in memory so a root switch never loses another root's session.
+const sessions = readSessions()
+
+function writeSessions(): void {
+  writeJSON(SESSIONS_KEY, Object.fromEntries(Object.entries(sessions).slice(-MAX_SESSIONS)))
+}
+
+/** Stores one root's session, newest last so the oldest root is dropped first. */
+function saveSession(session: Session): void {
+  delete sessions[session.root]
+  sessions[session.root] = session
+  for (const root of Object.keys(sessions).slice(0, Math.max(0, Object.keys(sessions).length - MAX_SESSIONS))) {
+    delete sessions[root]
+  }
+  writeSessions()
+}
+
 const api = new Api(takeToken())
 
 export { api }
@@ -139,6 +231,9 @@ const [state, setState] = createStore<State>({
   status: '',
   searchResults: [],
   rootPath: '',
+  homeOpen: false,
+  recents: readRecents(),
+  booted: false,
   lspEnabled: restored.lspEnabled,
   settingsOpen: false,
   settings: restored.settings,
@@ -178,28 +273,6 @@ export const store = state
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
-
-const SESSION_KEY = 'bfv-session'
-
-/** What survives a reload: no file contents, only what to reopen. */
-type Session = {
-  root: string
-  tabs: { path: string; mode: Tab['mode'] }[]
-  active: string | null
-  expanded: string[]
-}
-
-function readSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    return raw ? (JSON.parse(raw) as Session) : null
-  } catch {
-    return null
-  }
-}
-
-// Captured before any effect can persist an empty state over it.
-const initialSession = readSession()
 
 /** Markdown files open rendered by default. */
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
@@ -273,6 +346,46 @@ export const actions = {
     }
   },
 
+  /** Boot: learns the root (there may be none) and restores its tree/session. */
+  async boot(): Promise<void> {
+    await actions.loadInfo()
+    update({ booted: true })
+    if (!state.rootPath) return
+    recordRecent(state.rootPath)
+    await actions.loadDir('')
+    await actions.restoreSession()
+  },
+
+  /** Shows or hides the home screen over an open project. */
+  toggleHome(open?: boolean): void {
+    update({ homeOpen: open ?? !state.homeOpen })
+  },
+
+  /** Opens a folder as the project root, then restores that root's session. */
+  async switchRoot(path: string): Promise<boolean> {
+    try {
+      const { root } = await api.switchRoot(path)
+      await applyRoot(root)
+      return true
+    } catch (err) {
+      update({ status: `open ${path} failed: ${(err as Error).message}` })
+      return false
+    }
+  },
+
+  /** A root event from the server: it is authoritative over local state. */
+  handleRootEvent(root: string): void {
+    if (!root || root === state.rootPath) return
+    void applyRoot(root)
+  },
+
+  /** Drops one folder from the recents list. */
+  forgetRecent(path: string): void {
+    const recents = state.recents.filter((r) => r.path !== path)
+    update({ recents })
+    writeJSON(RECENTS_KEY, recents)
+  },
+
   /** Turns language-server integration on or off for tabs opened from now on. */
   setLspEnabled(enabled: boolean): void {
     update({ lspEnabled: enabled })
@@ -312,26 +425,25 @@ export const actions = {
     })
   },
 
-  /** Writes the reopenable parts of the state (tabs, modes, active, expanded). */
+  /** Writes the reopenable parts of the current root's state. */
   persistSession(): void {
-    try {
-      const session: Session = {
-        root: state.rootPath,
-        tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode })),
-        active: state.active,
-        expanded: Object.keys(state.expanded).filter((p) => state.expanded[p]),
-      }
-      localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-    } catch {
-      // storage full or unavailable: losing the session is fine
-    }
+    if (!state.rootPath || applyingRoot) return
+    saveSession({
+      root: state.rootPath,
+      tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode })),
+      active: state.active,
+      expanded: Object.keys(state.expanded).filter((p) => state.expanded[p]),
+    })
   },
 
-  /** Reopens the previous session's tabs when it was for the same root. */
+  /** Reopens the stored session of the current root: expanded dirs and tabs. */
   async restoreSession(): Promise<void> {
-    const session = initialSession
-    if (!session || session.root !== state.rootPath) return
+    const session = sessions[state.rootPath]
+    if (!session) return
+    const generation = rootGeneration
+    const current = () => generation === rootGeneration && session.root === state.rootPath
     for (const dir of session.expanded) {
+      if (!current()) return
       if (state.expanded[dir]) continue
       setState((s) => {
         s.expanded[dir] = true
@@ -342,9 +454,11 @@ export const actions = {
     // push: track what is (or will be) open locally.
     const known = new Set(state.tabs.map((t) => t.path))
     for (const { path, mode } of session.tabs) {
+      if (!current()) return
       if (known.has(path)) continue
       try {
         const doc = await api.read(path)
+        if (!current()) return
         known.add(path)
         setState((s) => {
           s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
@@ -358,12 +472,16 @@ export const actions = {
 
   async loadDir(path: string): Promise<void> {
     if (state.entries[path]) return
+    // Entries are relative to the root: drop a listing that arrives after a switch.
+    const root = state.rootPath
     try {
       const entries = await api.list(path)
+      if (root !== state.rootPath) return
       setState((s) => {
         s.entries[path] = entries
       })
     } catch (err) {
+      if (root !== state.rootPath) return
       update({ status: `list ${path || '/'} failed: ${(err as Error).message}` })
     }
   },
@@ -608,10 +726,71 @@ export const actions = {
   },
 
   watch(): () => void {
-    return api.watch((events) => {
-      void actions.handleFsEvents(events)
-    })
+    return api.watch(
+      (events) => {
+        void actions.handleFsEvents(events)
+      },
+      (root) => actions.handleRootEvent(root),
+    )
   },
 }
 
 export const isDirty = (tab: Tab) => tab.doc !== tab.saved
+
+/** Bumped on every root switch so late async work from the old root stops. */
+let rootGeneration = 0
+
+/** True while a switch resets state: the persistence effect must not write. */
+let applyingRoot = false
+
+/** Moves root to the front of the recents list (deduped, capped). */
+function recordRecent(root: string): void {
+  if (!root) return
+  const name = root.split('/').filter(Boolean).pop() ?? '/'
+  const recents = [{ path: root, name, at: Date.now() }, ...state.recents.filter((r) => r.path !== root)].slice(
+    0,
+    MAX_RECENTS,
+  )
+  update({ recents })
+  writeJSON(RECENTS_KEY, recents)
+}
+
+/**
+ * Applies a root the server reported: saves the old session, resets every
+ * per-root piece of state, then loads the new root's tree and session.
+ */
+async function applyRoot(root: string): Promise<void> {
+  if (!root) return
+  if (root === state.rootPath) {
+    update({ homeOpen: false })
+    return
+  }
+  const generation = ++rootGeneration
+  actions.persistSession()
+  applyingRoot = true
+  setState((s) => {
+    s.entries = {}
+    s.expanded = { '': true }
+    s.tabs = []
+    s.active = null
+    s.searchResults = []
+    s.status = ''
+    s.cursor.line = 1
+    s.cursor.col = 1
+    s.rootPath = root
+    s.homeOpen = false
+  })
+  recordRecent(root)
+  try {
+    await actions.loadInfo()
+    if (generation !== rootGeneration || !state.rootPath) return
+    await actions.loadDir('')
+    if (generation !== rootGeneration) return
+    await actions.restoreSession()
+  } finally {
+    if (generation === rootGeneration) {
+      applyingRoot = false
+      actions.persistSession()
+    }
+  }
+}

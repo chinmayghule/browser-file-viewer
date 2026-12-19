@@ -12,6 +12,12 @@ export type FsEvent = { path: string; op: string }
 
 export type Match = { path: string; line: number; text: string }
 
+/** One subdirectory in a browse listing. */
+export type BrowseEntry = { name: string; path: string }
+
+/** One directory level for the folder picker. */
+export type BrowseListing = { path: string; parent: string; dirs: BrowseEntry[] }
+
 export class ApiError extends Error {
   status: number
 
@@ -60,6 +66,23 @@ export class Api {
     return res.json()
   }
 
+  /** Lists the subdirectories of an absolute path (the server's home by default). */
+  async browse(path?: string): Promise<BrowseListing> {
+    const query = path ? `?path=${encodeURIComponent(path)}` : ''
+    const res = await this.request(`/api/browse${query}`)
+    return res.json()
+  }
+
+  /** Makes path the project root on the server; resolves to the real path. */
+  async switchRoot(path: string): Promise<{ root: string }> {
+    const res = await this.request('/api/root', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    })
+    return res.json()
+  }
+
   /** Absolute WebSocket URL for a server endpoint, with the token. */
   wsURL(path: string, params: Record<string, string> = {}): string {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
@@ -105,13 +128,17 @@ export class Api {
     }
   }
 
-  /** Opens the event socket; returns a closer. */
-  watch(onEvents: (events: FsEvent[]) => void): () => void {
+  /**
+   * Opens the event socket; returns a closer. onRoot fires when the server
+   * reports a new project root (the authoritative answer to a switch).
+   */
+  watch(onEvents: (events: FsEvent[]) => void, onRoot?: (root: string) => void): () => void {
     const ws = new WebSocket(this.wsURL('/ws'))
     ws.onmessage = (m) => {
       try {
         const data = JSON.parse(String(m.data))
         if (data?.type === 'fs' && Array.isArray(data.events)) onEvents(data.events)
+        else if (data?.type === 'root' && typeof data.root === 'string') onRoot?.(data.root)
       } catch {
         // ignore malformed frames
       }

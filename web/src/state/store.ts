@@ -417,6 +417,13 @@ export const actions = {
       const tab = tabOf(ev.path)
       if (!tab) continue
       if (tab.doc !== tab.saved) {
+        // Our own save or move echoes back as a watcher event: only warn
+        // when the disk really differs from what the tab last saved.
+        try {
+          if ((await api.read(ev.path)) === tab.saved) continue
+        } catch {
+          // unreadable or gone: keep the warning
+        }
         patchTab(ev.path, { changedOnDisk: true })
         continue
       }

@@ -116,6 +116,29 @@ describe('toggleMode', () => {
   })
 })
 
+describe('handleFsEvents', () => {
+  it('does not flag a dirty tab when the disk still matches its saved copy', async () => {
+    vi.mocked(api.read).mockResolvedValue('base')
+    await open('echo.txt')
+    actions.setDoc('echo.txt', 'edited')
+
+    await actions.handleFsEvents([{ path: 'echo.txt', op: 'write' }])
+
+    expect(store.tabs[0].changedOnDisk).toBe(false)
+  })
+
+  it('flags a dirty tab when the disk changed under it', async () => {
+    vi.mocked(api.read).mockResolvedValue('base')
+    await open('changed.txt')
+    actions.setDoc('changed.txt', 'edited')
+    vi.mocked(api.read).mockResolvedValue('someone else')
+
+    await actions.handleFsEvents([{ path: 'changed.txt', op: 'write' }])
+
+    expect(store.tabs[0].changedOnDisk).toBe(true)
+  })
+})
+
 describe('persistSession', () => {
   it('writes root, tabs, active and expanded as JSON', async () => {
     await actions.loadInfo()

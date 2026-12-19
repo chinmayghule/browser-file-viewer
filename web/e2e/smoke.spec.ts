@@ -24,6 +24,9 @@ test.beforeAll(async () => {
   // Over the 1MB guard: rendered as escaped plain text.
   fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
   fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
+  const indented = 'function f() {\n    return 1\n}\n'
+  fs.writeFileSync(path.join(project, 'indent.ts'), indented)
+  fs.writeFileSync(path.join(project, 'indent-b.ts'), indented)
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
@@ -247,6 +250,47 @@ test('applies the editor font setting live', async ({ page }) => {
 
   // Applied through the font compartment: no reopen, no reload.
   await expect.poll(fontFamily).toContain('Inter Variable')
+})
+
+test('detects indentation and applies settings overrides live', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /indent\.ts/ }).click()
+  const content = page.locator('.cm-content')
+  await expect(content).toBeVisible()
+
+  // Nothing is set explicitly yet: the file's four spaces decide.
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Spaces: 4')
+  await content.click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Control+s')
+  await expect
+    .poll(() => fs.readFileSync(path.join(project, 'indent.ts'), 'utf8'))
+    .toBe('    function f() {\n    return 1\n}\n')
+
+  // Open a second file, then override to tabs with a 4-wide tab: the cached
+  // state of the already-open tab follows without a reopen.
+  await page.getByRole('treeitem', { name: /indent-b\.ts/ }).click()
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Spaces: 4')
+  await page.keyboard.press('Control+,')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Indent with' }).click()
+  await page.getByRole('option', { name: 'Tabs' }).click()
+  await expect(page.getByRole('option', { name: 'Tabs' })).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Indent size' }).click()
+  await page.getByRole('option', { name: '4' }).click()
+  await expect(page.getByRole('option', { name: '4' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Tabs: 4')
+
+  await content.click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Control+s')
+  await expect
+    .poll(() => fs.readFileSync(path.join(project, 'indent-b.ts'), 'utf8'))
+    .toBe('\tfunction f() {\n    return 1\n}\n')
 })
 
 test('opens settings and rebinds a shortcut', async ({ page }) => {

@@ -9,13 +9,14 @@ import {
   lineNumbers,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, HighlightStyle, indentOnInput, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
 import { FONT_STACKS } from '../lib/constants'
+import { effectiveIndent, type Indent } from '../lib/indent'
 import { lspExtensionFor } from '../lib/lsp'
 import { store } from '../state/store'
 
@@ -86,6 +87,12 @@ const themeExtensions = (dark: boolean) => [EditorView.darkTheme.of(dark)]
 const fontTheme = (family: keyof typeof FONT_STACKS) =>
   EditorView.theme({ '.cm-scroller': { fontFamily: FONT_STACKS[family] } })
 
+/** Tab insertion, auto-indent and tab rendering all read these two facets. */
+const indentExtensions = ({ style, size }: Indent) => [
+  indentUnit.of(style === 'tabs' ? '\t' : ' '.repeat(size)),
+  EditorState.tabSize.of(size),
+]
+
 /**
  * One EditorView for the whole app; each tab keeps its own EditorState
  * (undo history, selection, LSP plugin) in a map keyed by path.
@@ -97,6 +104,7 @@ export function Editor(props: Props) {
   const langCompartment = new Compartment()
   const themeCompartment = new Compartment()
   const fontCompartment = new Compartment()
+  const indentCompartment = new Compartment()
   let shown = ''
 
   const makeState = (path: string, doc: string): EditorState => {
@@ -145,6 +153,7 @@ export function Editor(props: Props) {
         syntaxHighlighting(syntaxHighlight),
         themeCompartment.of(themeExtensions(isDark())),
         fontCompartment.of(fontTheme(store.settings.fontFamily)),
+        indentCompartment.of(indentExtensions(effectiveIndent(doc, store.settings))),
         baseTheme,
       ],
     })
@@ -180,6 +189,27 @@ export function Editor(props: Props) {
   createEffect(
     () => store.settings.fontFamily,
     (family) => applyToStates(fontCompartment.reconfigure(fontTheme(family))),
+  )
+
+  // Indentation is inferred per file, so each cached tab gets its own effect:
+  // the settings override only what was chosen explicitly.
+  const applyIndent = () => {
+    const docOf = (path: string) =>
+      path === shown && view ? view.state.doc.toString() : (store.tabs.find((t) => t.path === path)?.doc ?? '')
+    const reconfigure = (path: string) =>
+      indentCompartment.reconfigure(indentExtensions(effectiveIndent(docOf(path), store.settings)))
+    if (view && shown) {
+      view.dispatch({ effects: reconfigure(shown) })
+      states.set(shown, view.state)
+    }
+    for (const [path, state] of states) {
+      if (path === shown) continue
+      states.set(path, state.update({ effects: reconfigure(path) }).state)
+    }
+  }
+  createEffect(
+    () => [store.settings.indentStyle, store.settings.indentSize] as const,
+    () => applyIndent(),
   )
 
   const loadLanguage = async (path: string, state: EditorState): Promise<void> => {

@@ -2,7 +2,7 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
-import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, FONT_STACKS, SIDEBAR_WIDTH } from '../lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, FONT_STACKS, INDENT_SIZES, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -58,6 +58,10 @@ export type Settings = {
   sidebarWidth: number
   /** Editor (file) font: Cascadia Code, Inter or the system stack. */
   fontFamily: keyof typeof FONT_STACKS
+  /** Indent with tab characters or spaces; auto follows the file content. */
+  indentStyle: 'auto' | 'tabs' | 'spaces'
+  /** Columns per indent level (also the tab width); auto follows the file. */
+  indentSize: 'auto' | (typeof INDENT_SIZES)[number]
   /** Reading-pane font for the markdown preview. */
   readingFont: 'system' | 'serif' | 'monospace'
   /** Soft-wraps long lines in the editor. */
@@ -77,6 +81,8 @@ const defaultSettings: Settings = {
   zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
   fontFamily: 'cascadia',
+  indentStyle: 'auto',
+  indentSize: 'auto',
   readingFont: 'system',
   wordWrap: true,
   sidebarSide: 'left',
@@ -103,6 +109,10 @@ function mergeSettings(raw?: Partial<Settings>): Settings {
   }
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback)
   if (!(merged.fontFamily in FONT_STACKS)) merged.fontFamily = defaultSettings.fontFamily
+  if (!['auto', 'tabs', 'spaces'].includes(merged.indentStyle)) merged.indentStyle = defaultSettings.indentStyle
+  if (merged.indentSize !== 'auto' && !(INDENT_SIZES as readonly number[]).includes(merged.indentSize)) {
+    merged.indentSize = defaultSettings.indentSize
+  }
   merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
   merged.zoom = clampAppZoom(finite(merged.zoom, defaultSettings.zoom))
   merged.sidebarWidth = clamp(finite(merged.sidebarWidth, defaultSettings.sidebarWidth), SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max)

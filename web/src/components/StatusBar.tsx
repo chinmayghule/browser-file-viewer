@@ -3,12 +3,15 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { actions, isDirty, isMarkdown, store } from '../state/store'
 import { getFileStats } from '../lib/fileStats'
+import { effectiveIndent, indentLabel } from '../lib/indent'
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
 export function StatusBar() {
   const active = () => store.tabs.find((t) => t.path === store.active)
   const stats = createMemo(() => getFileStats(active()?.doc ?? ''))
+  /** The indent the active tab actually edits with (detected plus overrides). */
+  const indent = createMemo(() => indentLabel(effectiveIndent(active()?.doc ?? '', store.settings)))
 
   const language = () => {
     const path = active()?.path
@@ -49,6 +52,9 @@ export function StatusBar() {
         {(tab) => (
           <>
             <span class="flex-none">{language()}</span>
+            <span class="flex-none" title="Editor indentation">
+              {indent()}
+            </span>
             <span class="flex-none">
               Ln {store.cursor.line}, Col {store.cursor.col}
             </span>

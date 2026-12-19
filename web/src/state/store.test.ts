@@ -206,15 +206,19 @@ describe('persistSettings', () => {
     expect(blob.fileZooms).toEqual({ 'a.txt': 1.1 })
   })
 
-  it('persists word wrap, reading font and theme changes through the settings effect', () => {
+  it('persists word wrap, reading font, indentation and theme changes through the settings effect', () => {
     actions.setSetting('wordWrap', false)
     actions.setSetting('readingFont', 'serif')
+    actions.setSetting('indentStyle', 'tabs')
+    actions.setSetting('indentSize', 8)
     actions.setSetting('theme', 'light')
     actions.persistSettings()
 
     const blob = JSON.parse(localStorage.getItem('bfv-settings') ?? 'null')
     expect(blob.settings.wordWrap).toBe(false)
     expect(blob.settings.readingFont).toBe('serif')
+    expect(blob.settings.indentStyle).toBe('tabs')
+    expect(blob.settings.indentSize).toBe(8)
     expect(blob.settings.theme).toBe('light')
   })
 
@@ -238,6 +242,8 @@ describe('settings boot', () => {
     expect(fresh.store.settings.wordWrap).toBe(false)
     expect(fresh.store.settings.readingFont).toBe('system')
     expect(fresh.store.settings.fontFamily).toBe('cascadia')
+    expect(fresh.store.settings.indentStyle).toBe('auto')
+    expect(fresh.store.settings.indentSize).toBe('auto')
     expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
     expect(fresh.store.lspEnabled).toBe(true)
     expect(fresh.store.sidebarOpen).toBe(true)
@@ -285,6 +291,20 @@ describe('settings boot', () => {
     localStorage.setItem('bfv-settings', JSON.stringify({ settings: { fontFamily: 'comic-sans' } }))
     vi.resetModules()
     expect((await import('./store')).store.settings.fontFamily).toBe('cascadia')
+  })
+
+  it('normalizes indentation values from an old blob', async () => {
+    localStorage.setItem('bfv-settings', JSON.stringify({ settings: { indentStyle: 'tabs', indentSize: 8 } }))
+    vi.resetModules()
+    let fresh = await import('./store')
+    expect(fresh.store.settings.indentStyle).toBe('tabs')
+    expect(fresh.store.settings.indentSize).toBe(8)
+
+    localStorage.setItem('bfv-settings', JSON.stringify({ settings: { indentStyle: 'mixed', indentSize: 3 } }))
+    vi.resetModules()
+    fresh = await import('./store')
+    expect(fresh.store.settings.indentStyle).toBe('auto')
+    expect(fresh.store.settings.indentSize).toBe('auto')
   })
 
   it('falls back to defaults on unparseable storage', async () => {

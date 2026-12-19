@@ -44,6 +44,25 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
+/* Squircle corners: everything rounded gets one superellipse treatment
+   (buttons, inputs, tree rows, tabs, dialogs, popovers, code blocks), sized by
+   the radius tokens above. Browsers without corner-shape keep plain
+   border-radius as the fallback; fully round shapes stay round. */
+@supports (corner-shape: squircle) {
+  :where(
+      button,
+      input,
+      textarea,
+      [role='treeitem'],
+      [role='tab'],
+      [role='dialog'],
+      [class*='rounded'],
+      .svg-overlay-close
+    ):not(.rounded-full) {
+    corner-shape: squircle;
+  }
+}
+
 
 @layer base {
   * {

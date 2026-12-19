@@ -11,6 +11,7 @@
   padding: 24px;
   font-size: calc(var(--editor-font, 14px) * var(--file-zoom, 1));
   line-height: 1.7;
+  font-family: var(--font-reading, inherit);
 }
 
 /* Prose rhythm, close to the old app's Tailwind typography. */

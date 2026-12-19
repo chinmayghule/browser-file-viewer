@@ -21,7 +21,7 @@ export function Search() {
     <div class="flex flex-col min-h-0 border-b border-border">
       <input
         ref={input}
-        class="m-2 px-2.5 py-1.5 bg-background text-foreground border border-border rounded-sm outline-none focus:border-[var(--highlight)]"
+        class="search-input m-2 px-2.5 py-1.5 bg-background text-foreground border border-border rounded-sm outline-none focus:border-[var(--highlight)]"
         placeholder="Search in files…"
         aria-label="Search in files"
         onInput={(e) => onInput(e.currentTarget.value)}

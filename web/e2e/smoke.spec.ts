@@ -170,3 +170,38 @@ test('follows the dark theme in the editor', async ({ page }) => {
   })
   expect(colored).toBe(true)
 })
+
+test('focuses the file search with Ctrl+P', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Control+p')
+  await expect(page.getByRole('textbox', { name: 'Search in files' })).toBeFocused()
+})
+
+test('zooms the app with Ctrl+= and resets with Ctrl+0', async ({ page }) => {
+  await page.goto(url)
+  const zoom = () =>
+    page.evaluate(() => (JSON.parse(localStorage.getItem('bfv-settings') ?? '{}') as { settings?: { zoom?: number } }).settings?.zoom)
+  await page.keyboard.press('Control+=')
+  await expect.poll(zoom).toBe(1.05)
+  await page.keyboard.press('Control+0')
+  await expect.poll(zoom).toBe(1)
+})
+
+test('opens settings and rebinds a shortcut', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Control+,')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  const recorder = page.getByRole('button', { name: /^Search files shortcut/ })
+  await recorder.click()
+  await page.keyboard.press('Control+f')
+  await expect(recorder).toHaveAccessibleName(/Ctrl \+ f/)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (JSON.parse(localStorage.getItem('bfv-settings') ?? '{}') as { settings?: { shortcuts?: { search?: string } } })
+            .settings?.shortcuts?.search,
+      ),
+    )
+    .toBe('Ctrl+f')
+})

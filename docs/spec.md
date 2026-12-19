@@ -60,6 +60,10 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [x] FR20 Status bar: path, language, cursor position, mode, dirty state.
 - [x] FR21 Keyboard: Ctrl+B sidebar, Ctrl+, settings, Ctrl+P search, Alt+W close tab,
       Ctrl+S save.
+- [x] FR22 Project switching: the UI opens any folder - the server browses the
+      filesystem for a picker and switches the active root at runtime, restarting the
+      watcher and resetting the LSP. (`POST /api/root`, `GET /api/browse`, optional CLI
+      directory; web home screen, folder picker, recents and per-root sessions.)
 
 ## Non-functional
 

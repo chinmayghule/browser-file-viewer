@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, Show } from 'solid-js'
 import { actions, isDirty, store } from '../state/store'
+import { motionEnabled } from '../lib/motion'
 import { FileIcon } from './FileIcon'
 
 const TAB_SCROLL_STEP = 200
@@ -127,7 +128,8 @@ export function Tabs() {
     },
   )
 
-  const scrollStrip = (delta: number) => strip?.scrollBy({ left: delta, behavior: 'smooth' })
+  const scrollStrip = (delta: number) =>
+    strip?.scrollBy({ left: delta, behavior: motionEnabled() ? 'smooth' : 'auto' })
   const sidebarRight = () => store.settings.sidebarSide === 'right'
 
   return (

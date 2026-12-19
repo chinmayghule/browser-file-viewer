@@ -113,6 +113,7 @@ export default function App() {
         store.settings.fontFamily,
         store.settings.wordWrap,
         store.settings.sidebarSide,
+        store.settings.motion,
         schemeDark(),
       ] as const,
     () => {
@@ -121,6 +122,7 @@ export default function App() {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && schemeDark())
       root.classList.toggle('dark', dark)
       root.style.colorScheme = dark ? 'dark' : 'light'
+      root.dataset.motion = settings.motion
       root.style.setProperty('--editor-font', `${settings.fontSize}px`)
       root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
       document.body.style.fontFamily = FONT_STACKS[settings.fontFamily]

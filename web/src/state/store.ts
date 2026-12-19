@@ -63,6 +63,8 @@ export type Settings = {
   /** Soft-wraps long lines in the editor. */
   wordWrap: boolean
   sidebarSide: 'left' | 'right'
+  /** Reduce-motion preference: follow the OS, force it on or off. */
+  motion: 'system' | 'reduce' | 'full'
   /** Rebindable keyboard shortcuts. */
   shortcuts: Shortcuts
 }
@@ -80,6 +82,7 @@ const defaultSettings: Settings = {
   readingFont: 'system',
   wordWrap: true,
   sidebarSide: 'left',
+  motion: 'system',
   shortcuts: { ...DEFAULT_SHORTCUTS },
 }
 
@@ -94,6 +97,8 @@ type PersistedSettings = {
 
 type RestoredSettings = Omit<PersistedSettings, 'version'>
 
+const MOTION_VALUES: readonly Settings['motion'][] = ['system', 'reduce', 'full']
+
 /** Fill missing fields from defaults and clamp values an old blob may hold. */
 function mergeSettings(raw?: Partial<Settings>): Settings {
   const merged: Settings = {
@@ -105,6 +110,7 @@ function mergeSettings(raw?: Partial<Settings>): Settings {
   merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
   merged.zoom = clampAppZoom(finite(merged.zoom, defaultSettings.zoom))
   merged.sidebarWidth = clamp(finite(merged.sidebarWidth, defaultSettings.sidebarWidth), SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max)
+  if (!MOTION_VALUES.includes(merged.motion)) merged.motion = defaultSettings.motion
   return merged
 }
 

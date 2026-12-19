@@ -31,6 +31,12 @@ const SIDEBAR_SIDES: { value: SettingsType['sidebarSide']; label: string }[] = [
   { value: 'right', label: 'Right' },
 ]
 
+const MOTION_OPTIONS: { value: SettingsType['motion']; label: string }[] = [
+  { value: 'system', label: 'Follow system' },
+  { value: 'reduce', label: 'Reduce motion' },
+  { value: 'full', label: 'Full motion' },
+]
+
 const SHORTCUT_GROUPS: { title: string; items: { action: ShortcutAction; label: string }[] }[] = [
   {
     title: 'File zoom',
@@ -166,6 +172,25 @@ export function Settings() {
               </SelectTrigger>
               <SelectContent>
                 <For each={THEME_OPTIONS}>
+                  {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
+                </For>
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field label="Motion">
+            <Select
+              value={s().motion}
+              items={MOTION_OPTIONS}
+              onValueChange={(value) => {
+                if (value) actions.setSetting('motion', value as SettingsType['motion'])
+              }}
+            >
+              <SelectTrigger class="w-full" aria-label="Motion">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <For each={MOTION_OPTIONS}>
                   {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
                 </For>
               </SelectContent>

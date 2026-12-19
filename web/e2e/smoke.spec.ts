@@ -217,6 +217,22 @@ test('follows the dark theme in the editor', async ({ page }) => {
   expect(colored).toBe(true)
 })
 
+test('honors the reduce-motion setting', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({ version: 2, settings: { motion: 'reduce' }, lspEnabled: false, sidebarOpen: true, fileZooms: {} }),
+    )
+  })
+  await page.goto(url)
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce')
+  // App-wide: the sidebar transition resolves to (almost) no duration.
+  const seconds = await page
+    .locator('.app-shell')
+    .evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))
+  expect(seconds).toBeLessThan(0.01)
+})
+
 test('focuses the file search with Ctrl+P', async ({ page }) => {
   await page.goto(url)
   await page.keyboard.press('Control+p')
@@ -266,6 +282,8 @@ test('toggles the sidebar from the tab strip', async ({ page }) => {
   await page.goto(url)
   const tree = page.getByRole('tree', { name: 'Project files' })
   await expect(tree).toBeVisible()
+  // The collapse animates the grid track rather than snapping.
+  await expect(page.locator('.app-shell')).toHaveCSS('transition-property', 'grid-template-columns')
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()
   await expect(tree).toBeHidden()
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()

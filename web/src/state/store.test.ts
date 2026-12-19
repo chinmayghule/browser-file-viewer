@@ -210,20 +210,24 @@ describe('persistSettings', () => {
     actions.setSetting('wordWrap', false)
     actions.setSetting('readingFont', 'serif')
     actions.setSetting('theme', 'light')
+    actions.setSetting('motion', 'reduce')
     actions.persistSettings()
 
     const blob = JSON.parse(localStorage.getItem('bfv-settings') ?? 'null')
     expect(blob.settings.wordWrap).toBe(false)
     expect(blob.settings.readingFont).toBe('serif')
     expect(blob.settings.theme).toBe('light')
+    expect(blob.settings.motion).toBe('reduce')
   })
 
   it('resets shortcuts along with the other settings', () => {
     actions.setShortcut('sidebar', 'Ctrl+Shift+b')
+    actions.setSetting('motion', 'full')
     actions.resetSettings()
     expect(store.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
     expect(store.settings.wordWrap).toBe(true)
     expect(store.settings.readingFont).toBe('system')
+    expect(store.settings.motion).toBe('system')
   })
 })
 
@@ -237,6 +241,7 @@ describe('settings boot', () => {
     expect(fresh.store.settings.fontSize).toBe(20)
     expect(fresh.store.settings.wordWrap).toBe(false)
     expect(fresh.store.settings.readingFont).toBe('system')
+    expect(fresh.store.settings.motion).toBe('system')
     expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
     expect(fresh.store.lspEnabled).toBe(true)
     expect(fresh.store.sidebarOpen).toBe(true)
@@ -248,7 +253,7 @@ describe('settings boot', () => {
       'bfv-settings',
       JSON.stringify({
         version: 2,
-        settings: { theme: 'light', shortcuts: { search: 'Ctrl+f' } },
+        settings: { theme: 'light', motion: 'reduce', shortcuts: { search: 'Ctrl+f' } },
         lspEnabled: false,
         sidebarOpen: false,
         fileZooms: { 'a.txt': 1.5 },
@@ -258,6 +263,7 @@ describe('settings boot', () => {
     const fresh = await import('./store')
 
     expect(fresh.store.settings.theme).toBe('light')
+    expect(fresh.store.settings.motion).toBe('reduce')
     expect(fresh.store.settings.shortcuts.search).toBe('Ctrl+f')
     expect(fresh.store.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
     expect(fresh.store.settings.fontSize).toBe(14)
@@ -274,6 +280,14 @@ describe('settings boot', () => {
     expect(fresh.store.settings.fontSize).toBe(32)
     expect(fresh.store.settings.zoom).toBe(0.5)
     expect(fresh.store.settings.sidebarWidth).toBe(480)
+  })
+
+  it('falls back to the system motion default for an unknown value', async () => {
+    localStorage.setItem('bfv-settings', JSON.stringify({ version: 2, settings: { motion: 'sometimes' } }))
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.motion).toBe('system')
   })
 
   it('falls back to defaults on unparseable storage', async () => {

@@ -3,12 +3,15 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { actions, hasCodeView, isDirty, store } from '../state/store'
 import { getFileStats } from '../lib/fileStats'
+import { effectiveIndent, indentLabel } from '../lib/indent'
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
 export function StatusBar() {
   const active = () => store.tabs.find((t) => t.path === store.active)
   const stats = createMemo(() => getFileStats(active()?.doc ?? ''))
+  /** The indent the active tab actually edits with (detected plus overrides). */
+  const indent = createMemo(() => indentLabel(effectiveIndent(active()?.doc ?? '', store.settings)))
 
   const language = () => {
     const path = active()?.path
@@ -48,13 +51,16 @@ export function StatusBar() {
       >
         {(tab) => (
           <>
-            <span class="flex-none">{language()}</span>
+            <span class="flex-none max-sm:hidden">{language()}</span>
+            <span class="flex-none" title="Editor indentation">
+              {indent()}
+            </span>
             <span class="flex-none">
               Ln {store.cursor.line}, Col {store.cursor.col}
             </span>
-            <span class="flex-none">{stats().lines} lines</span>
-            <span class="flex-none">{stats().words} words</span>
-            <span class="flex-none">{stats().chars} chars</span>
+            <span class="flex-none max-sm:hidden">{stats().lines} lines</span>
+            <span class="flex-none max-sm:hidden">{stats().words} words</span>
+            <span class="flex-none max-sm:hidden">{stats().chars} chars</span>
             <span class={`flex-none ${isDirty(tab()) ? 'text-[var(--highlight)]' : ''}`}>
               {isDirty(tab()) ? 'modified' : 'saved'}
             </span>
@@ -68,14 +74,14 @@ export function StatusBar() {
                 {tab().mode === 'preview' ? 'raw' : 'preview'}
               </button>
             </Show>
-            <span class="flex-none" title="File zoom (Alt +/-)">
+            <span class="flex-none max-sm:hidden" title="File zoom (Alt +/-)">
               File {percent(tab().zoom)}
             </span>
           </>
         )}
       </Show>
 
-      <span class="flex-none" title="App zoom (Ctrl +/-)">
+      <span class="flex-none max-sm:hidden" title="App zoom (Ctrl +/-)">
         App {percent(store.settings.zoom)}
       </span>
     </div>

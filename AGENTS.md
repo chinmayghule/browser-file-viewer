@@ -8,9 +8,10 @@ Files never leave the machine. Product rules: `docs/intent.md`, `docs/spec.md`,
 
 - Web: `cd web && pnpm install`, `pnpm dev`, `pnpm build` (runs `tsc -b` + vite).
 - Server: `cd server && go vet ./... && go test ./... && go build ./...`.
-- Budget: `scripts/measure.sh` reports the server's idle RSS and CPU from /proc.
-- Legacy React viewer (root, frozen until parity, then deleted): `pnpm lint`,
-  `pnpm typecheck`, `pnpm test:run`, `pnpm build`.
+- Budget: `scripts/measure.sh` reports the server's idle RSS and CPU from /proc;
+  `scripts/measure-web.mjs` measures the frontend's DOM, JS heap and browser RSS.
+- Web tests: `cd web && pnpm test` (vitest) and `pnpm test:e2e` (Playwright smoke,
+  Chromium + Firefox).
 - Verify before done: every applicable gate above, plus a browser smoke for UI work.
 
 ## Layout
@@ -22,15 +23,15 @@ Files never leave the machine. Product rules: `docs/intent.md`, `docs/spec.md`,
   Tailwind v4 + Solid UI (the shadcn port for Solid, over `@ui-sdk/solid`) with the
   old app's oklch tokens; shared styles live under `web/src/styles/`, generated
   components under `web/src/components/ui/`.
-- `docs/`: master files. Root `src/` is the legacy React app - do not extend it.
+- `docs/`: master files.
 
 ## Environment
 
 - Fedora: install Go with `sudo dnf install golang`; Node + pnpm for `web/`.
 - Destructive file-operation tests run only on `/home/paradox/projects/ecom-v0`,
   never on this repo. The server can now write anywhere it is pointed - same rule.
-- Cross-browser: a Playwright harness in `/tmp` drives Firefox when the owner's
-  Firefox is not connected.
+- Cross-browser: `web/e2e` runs Chromium and Firefox via Playwright; browsers must
+  be installed once with `pnpm exec playwright install`.
 
 ## Commits
 

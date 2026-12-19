@@ -1,28 +1,12 @@
-## Usage
+# bfv web
+
+Solid 2 + CodeMirror 6 frontend for bfv, built with Vite and styled with Tailwind v4
+and Solid UI.
 
 ```bash
-$ npm install # or pnpm install or yarn install
+pnpm install
+pnpm dev        # Vite dev server
+pnpm build      # tsc -b + vite build -> dist/
+pnpm test       # vitest (store logic)
+pnpm test:e2e   # Playwright smoke, Chromium + Firefox (boots its own bfv)
 ```
-
-### Learn more on the [Solid Website](https://solidjs.com) and come chat with us on our [Discord](https://discord.com/invite/solidjs)
-
-## Available Scripts
-
-In the project directory, you can run:
-
-### `npm run dev`
-
-Runs the app in the development mode.<br>
-Open [http://localhost:5173](http://localhost:5173) to view it in the browser.
-
-### `npm run build`
-
-Builds the app for production to the `dist` folder.<br>
-It correctly bundles Solid in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.<br>
-Your app is ready to be deployed!
-
-## Deployment
-
-Learn more about deploying your application with the [documentations](https://vite.dev/guide/static-deploy.html)

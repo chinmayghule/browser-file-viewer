@@ -52,7 +52,9 @@ new one reaches parity, then delete it.
       light/dark/system, editor font size, app zoom, sidebar width, word wrap, LSP;
       verified in Chrome and Firefox; budgets: server 8.2MB RSS and 0.2% idle CPU,
       frontend +83-90MB RSS.)
-- [ ] P7 Retirement: delete the old React app and its deps; final docs pass.
+- [x] P7 Retirement: delete the old React app and its deps; final docs pass. (Old
+      React app, its configs, lockfile and node_modules removed; README, CI and AGENTS
+      rewritten for the Go + Solid tree.)
 
 ## Verification gates
 
@@ -107,3 +109,5 @@ new one reaches parity, then delete it.
 - 2026-12-19 editor e2e smoke: `web/e2e` Playwright smoke on Chromium and Firefox;
   it exposed lost keystrokes typed while a tab's language/LSP still loads - the state
   now installs synchronously and the language is swapped in via a Compartment.
+- 2026-12-19 P7 retirement: the old React app is gone - src/, its configs, lockfile
+  and node_modules deleted; README and CI now cover server/ + web/ only.

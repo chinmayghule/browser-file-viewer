@@ -39,8 +39,11 @@ new one reaches parity, then delete it.
       over WebSocket (ignore .git/node_modules/dist/build); search panel and live tree
       refresh. Push: `feat: search and live file watching`. (Server `35d1070`; web panel
       streams NDJSON results and opens hits; live tree refresh verified in Chrome.)
-- [ ] P4 LSP: Go process manager (lazy spawn per file type, JSON-RPC stdio <-> WebSocket,
+- [x] P4 LSP: Go process manager (lazy spawn per file type, JSON-RPC stdio <-> WebSocket,
       idle kill) + frontend LSP client; diagnostics, hover, completion. Push per language.
+      (TS/JS verified end to end including the live idle shutdown; Go/Py are configured
+      but their servers are not installed here. Follow-up: an idle-but-connected editor
+      loses its server after 10 minutes and the client does not reconnect.)
 - [x] P5 Markdown + mermaid: port the rendered preview, block chrome, lazy mermaid.
       (Preview with sanitized HTML, tables, code fences and lazy mermaid plus the
       raw/preview toggle done; block chrome ported - sticky scrollbars, fullscreen
@@ -111,3 +114,6 @@ new one reaches parity, then delete it.
   now installs synchronously and the language is swapped in via a Compartment.
 - 2026-12-19 P7 retirement: the old React app is gone - src/, its configs, lockfile
   and node_modules deleted; README and CI now cover server/ + web/ only.
+- 2026-12-19 NFR6 pass: magic colors, sizes and limits moved to tokens and named
+  constants across web and server; web declares every dependency it uses; LSP idle
+  shutdown verified live.

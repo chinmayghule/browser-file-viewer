@@ -28,9 +28,11 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       skips `.git`, `node_modules`, `dist`, `build`.
 - [x] FR8 Watch: recursive fsnotify (watches added per directory), debounced, pushed
       over the WebSocket; same ignore list; overflow triggers a rescan.
-- [ ] FR9 LSP: language servers spawn lazily per file type, JSON-RPC stdio is bridged
+- [x] FR9 LSP: language servers spawn lazily per file type, JSON-RPC stdio is bridged
       to the WebSocket, and an idle server is shut down and killed after a timeout.
-      (All implemented with tests; the idle shutdown is not yet verified live.)
+      (Verified live: typescript-language-server was reaped ~10m25s after the last
+      client message - the first reaper tick past the 10m idle timeout - while the
+      client stayed connected. The shutdown is silent in bfv's log.)
 
 ## Web (Solid + CodeMirror 6)
 
@@ -76,8 +78,10 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [x] NFR5 Tests: Go unit tests for server logic, vitest for web logic and shell,
       Playwright smoke for cross-browser checks. (Go suite green, 12 vitest tests,
       `web/e2e/smoke.spec.ts` runs Chromium and Firefox via `pnpm test:e2e`.)
-- [ ] NFR6 No hardcoded values: colors, sizes and limits live in tokens or named
-      constants.
+- [x] NFR6 No hardcoded values: colors, sizes and limits live in tokens or named
+      constants. (Audited web/src and server/: chrome colors moved to tokens.css,
+      zoom/sidebar/file limits to lib/constants.ts, Go limits named; the duplicated
+      shadcn palette was removed.)
 - [ ] NFR7 Large projects: a 35k-file project browses without freezing.
 
 ## Data model and persistence

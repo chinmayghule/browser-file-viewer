@@ -68,6 +68,74 @@ describe('moveTab', () => {
   })
 })
 
+describe('selection', () => {
+  const listing: Record<string, { name: string; path: string; dir: boolean; mtime: number }[]> = {
+    '': [
+      { name: 'src', path: 'src', dir: true, mtime: 1 },
+      { name: 'b.ts', path: 'b.ts', dir: false, mtime: 1 },
+      { name: 'c.ts', path: 'c.ts', dir: false, mtime: 1 },
+    ],
+    src: [{ name: 'a.ts', path: 'src/a.ts', dir: false, mtime: 1 }],
+  }
+
+  /** A fresh store with the root and one expanded folder loaded. */
+  async function loadedStore() {
+    const mod = await freshStore()
+    vi.mocked(mod.api.list).mockImplementation(async (path: string) => listing[path] ?? [])
+    await mod.actions.loadDir('')
+    await mod.actions.toggleDir('src')
+    return mod
+  }
+
+  it('replaces on a plain select, toggles with Ctrl and clears', async () => {
+    const { actions, store } = await loadedStore()
+
+    actions.selectEntry('b.ts')
+    expect(store.selected).toEqual(['b.ts'])
+
+    actions.selectEntry('c.ts', 'toggle')
+    expect(store.selected).toEqual(['b.ts', 'c.ts'])
+    expect(store.selectionAnchor).toBe('c.ts')
+
+    actions.selectEntry('b.ts', 'toggle')
+    expect(store.selected).toEqual(['c.ts'])
+
+    actions.clearSelection()
+    expect(store.selected).toEqual([])
+    expect(store.selectionAnchor).toBeNull()
+  })
+
+  it('ranges over the visible flattened order, forwards and backwards', async () => {
+    const { actions, store } = await loadedStore()
+
+    actions.selectEntry('src/a.ts')
+    actions.selectEntry('c.ts', 'range')
+    expect(store.selected).toEqual(['src/a.ts', 'b.ts', 'c.ts'])
+
+    // The anchor stays put, so a range can extend back past it.
+    actions.selectEntry('src', 'range')
+    expect(store.selected).toEqual(['src', 'src/a.ts'])
+  })
+
+  it('selects all visible rows only', async () => {
+    const { actions, store } = await loadedStore()
+    await actions.toggleDir('src') // collapsed: its child is not visible
+
+    actions.selectAll()
+    expect(store.selected).toEqual(['src', 'b.ts', 'c.ts'])
+  })
+
+  it('resets when the project root switches', async () => {
+    const { actions, store } = await loadedStore()
+    actions.selectEntry('b.ts')
+
+    await actions.switchRoot('/work/other')
+
+    expect(store.selected).toEqual([])
+    expect(store.selectionAnchor).toBeNull()
+  })
+})
+
 describe('closeTab', () => {
   it('activates the neighbor when the active tab closes', async () => {
     await open('a.txt', 'b.txt', 'c.txt')

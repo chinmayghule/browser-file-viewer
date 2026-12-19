@@ -2,6 +2,7 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
+import { flattenTree } from '../lib/tree'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
@@ -46,6 +47,10 @@ type State = {
   cursor: { line: number; col: number }
   /** Whether the sidebar is shown (Ctrl+B). */
   sidebarOpen: boolean
+  /** Multi-selected tree paths (Ctrl/Shift click). */
+  selected: string[]
+  /** Where a Shift range starts: the last row selected without Shift. */
+  selectionAnchor: string | null
 }
 
 export type Settings = {
@@ -239,6 +244,8 @@ const [state, setState] = createStore<State>({
   settings: restored.settings,
   cursor: { line: 1, col: 1 },
   sidebarOpen: restored.sidebarOpen,
+  selected: [],
+  selectionAnchor: null,
 })
 
 /** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
@@ -333,6 +340,8 @@ function applyMove(from: string, to: string): void {
 
     for (const tab of s.tabs) tab.path = remapPath(tab.path, from, to)
     if (s.active) s.active = remapPath(s.active, from, to)
+    s.selected = s.selected.map((p) => remapPath(p, from, to))
+    if (s.selectionAnchor) s.selectionAnchor = remapPath(s.selectionAnchor, from, to)
   })
 }
 
@@ -510,6 +519,49 @@ export const actions = {
       s.expanded[path] = open
     })
     if (open) await actions.loadDir(path)
+  },
+
+  /**
+   * Selects a tree row: a plain click replaces the selection, Ctrl/Cmd toggles
+   * one row, Shift selects the range between the anchor and this row.
+   */
+  selectEntry(path: string, mode: 'replace' | 'toggle' | 'range' = 'replace'): void {
+    setState((s) => {
+      if (mode === 'range') {
+        const order = flattenTree(s.entries, s.expanded).map((r) => r.entry.path)
+        const anchor = s.selectionAnchor && order.includes(s.selectionAnchor) ? s.selectionAnchor : path
+        const from = order.indexOf(anchor)
+        const to = order.indexOf(path)
+        if (from >= 0 && to >= 0) {
+          s.selected = order.slice(Math.min(from, to), Math.max(from, to) + 1)
+        } else {
+          s.selected = [path]
+          s.selectionAnchor = path
+        }
+        return
+      }
+      if (mode === 'toggle') {
+        const index = s.selected.indexOf(path)
+        if (index >= 0) s.selected.splice(index, 1)
+        else s.selected.push(path)
+        s.selectionAnchor = path
+        return
+      }
+      s.selected = [path]
+      s.selectionAnchor = path
+    })
+  },
+
+  /** Selects every visible row (Ctrl+A in the tree). */
+  selectAll(): void {
+    setState((s) => {
+      s.selected = flattenTree(s.entries, s.expanded).map((r) => r.entry.path)
+      s.selectionAnchor = s.selected[0] ?? null
+    })
+  },
+
+  clearSelection(): void {
+    update({ selected: [], selectionAnchor: null })
   },
 
   /** Renames one entry in place; `name` is the new base name. Resolves true on success. */
@@ -775,6 +827,8 @@ async function applyRoot(root: string): Promise<void> {
     s.active = null
     s.searchResults = []
     s.status = ''
+    s.selected = []
+    s.selectionAnchor = null
     s.cursor.line = 1
     s.cursor.col = 1
     s.rootPath = root

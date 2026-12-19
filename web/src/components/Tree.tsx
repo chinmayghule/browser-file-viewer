@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { actions, store } from '../state/store'
 import type { Entry } from '../lib/api'
+import { flattenTree, type TreeRow } from '../lib/tree'
 import { FileIcon } from './FileIcon'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
@@ -10,21 +11,11 @@ const OVERSCAN = 10
 // A private type keeps tree drags apart from tab drags (plain text).
 const PATH_MIME = 'application/x-bfv-path'
 
-type Row = { entry: Entry; depth: number }
+type Row = TreeRow
+
+type SelectMode = 'replace' | 'toggle' | 'range'
 
 type PendingMove = { from: string; to: string; rename: boolean }
-
-function visibleRows(entries: Record<string, Entry[]>, expanded: Record<string, boolean>): Row[] {
-  const rows: Row[] = []
-  const walk = (path: string, depth: number) => {
-    for (const entry of entries[path] ?? []) {
-      rows.push({ entry, depth })
-      if (entry.dir && expanded[entry.path]) walk(entry.path, depth + 1)
-    }
-  }
-  walk('', 0)
-  return rows
-}
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const baseName = (path: string) => path.split('/').pop() ?? path
@@ -69,11 +60,12 @@ function PencilIcon() {
 type RowProps = {
   row: Row
   active: boolean
+  selected: boolean
   tabbable: boolean
   renaming: boolean
   renameValue: string
   dropTarget: boolean
-  onActivate: () => void
+  onActivate: (e: MouseEvent) => void
   onFocus: () => void
   onStartRename: () => void
   onRenameInput: (value: string) => void
@@ -90,20 +82,28 @@ function Row(props: RowProps) {
   const entry = () => props.row.entry
   const isDir = () => entry().dir
   const expanded = () => !!store.expanded[entry().path]
+  // One background wins: a drop target, then the multi-selection, then the
+  // active file.
+  const background = () =>
+    props.dropTarget
+      ? ' bg-accent ring-1 ring-ring ring-inset'
+      : props.selected
+        ? ' bg-accent'
+        : props.active
+          ? ' bg-secondary'
+          : ''
 
   return (
     <div
-      class={`group mx-1 flex h-6 cursor-pointer items-center gap-1 overflow-hidden rounded-sm px-1.5 whitespace-nowrap select-none hover:bg-accent focus:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset${
-        props.active ? ' bg-secondary' : ''
-      }${props.dropTarget ? ' bg-accent ring-1 ring-ring ring-inset' : ''}`}
+      class={`group mx-1 flex h-6 cursor-pointer items-center gap-1 overflow-hidden rounded-sm px-1.5 whitespace-nowrap select-none hover:bg-accent focus:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset${background()}`}
       style={{ 'padding-left': `${8 + props.row.depth * 12}px` }}
       role="treeitem"
       aria-expanded={isDir() ? (expanded() ? 'true' : 'false') : undefined}
-      aria-selected={props.active ? 'true' : 'false'}
+      aria-selected={props.selected ? 'true' : 'false'}
       tabindex={props.tabbable ? '0' : '-1'}
       data-tree-path={entry().path}
       draggable={props.renaming ? 'false' : 'true'}
-      onClick={props.onActivate}
+      onClick={(e) => props.onActivate(e)}
       onFocus={props.onFocus}
       onDragStart={props.onDragStart}
       onDragOver={props.onDragOver}
@@ -172,6 +172,7 @@ function Row(props: RowProps) {
 /** Fixed-row-height windowed tree with inline rename, drag-and-drop move and keyboard navigation. */
 export function Tree() {
   let container: HTMLDivElement | undefined
+  let bar: HTMLDivElement | undefined
   const [scrollTop, setScrollTop] = createSignal(0)
   const [height, setHeight] = createSignal(600)
   const [focusedPath, setFocusedPath] = createSignal('')
@@ -184,7 +185,7 @@ export function Tree() {
   // expansion must not remount (and blur) the rows that stayed.
   let previousRows: Row[] = []
   const rows = createMemo(() => {
-    const next = visibleRows(store.entries, store.expanded)
+    const next = flattenTree(store.entries, store.expanded)
     const before = new Map(previousRows.map((r) => [r.entry.path, r]))
     const stable = next.map((r) => {
       const old = before.get(r.entry.path)
@@ -193,6 +194,7 @@ export function Tree() {
     previousRows = stable
     return stable
   })
+  const selectedSet = createMemo(() => new Set(store.selected))
   const start = () => Math.max(0, Math.floor(scrollTop() / ROW_HEIGHT) - OVERSCAN)
   const end = () => Math.min(rows().length, Math.ceil((scrollTop() + height()) / ROW_HEIGHT) + OVERSCAN)
 
@@ -246,8 +248,30 @@ export function Tree() {
     })
   }
 
-  const activate = (entry: Entry) => {
+  // A click anywhere outside the tree (editor, tabs, ...) drops the selection.
+  createEffect(
+    () => true,
+    () => {
+      const onPointerDown = (e: PointerEvent) => {
+        const target = e.target as Node
+        if (container?.contains(target) || bar?.contains(target)) return
+        if (store.selected.length) actions.clearSelection()
+      }
+      document.addEventListener('pointerdown', onPointerDown)
+      return () => document.removeEventListener('pointerdown', onPointerDown)
+    },
+  )
+
+  const activate = (entry: Entry, e: MouseEvent) => {
+    const mode: SelectMode = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace'
     setFocusedPath(entry.path)
+    actions.selectEntry(entry.path, mode)
+    // Modifier clicks only change the selection; a plain click opens too.
+    if (mode !== 'replace') return
+    open(entry)
+  }
+
+  const open = (entry: Entry) => {
     void (entry.dir ? actions.toggleDir(entry.path) : actions.openFile(entry.path))
   }
 
@@ -256,6 +280,17 @@ export function Tree() {
     if (!list.length) return
     const current = list.findIndex((r) => r.entry.path === focusedPath())
     const index = Math.max(0, Math.min(list.length - 1, (current < 0 ? 0 : current) + delta))
+    actions.selectEntry(list[index].entry.path, 'replace')
+    focusPath(list[index].entry.path)
+  }
+
+  /** Shift+Arrow: grows the selection from the anchor to the next row. */
+  const extendFocus = (delta: number) => {
+    const list = rows()
+    if (!list.length) return
+    const current = list.findIndex((r) => r.entry.path === focusedPath())
+    const index = Math.max(0, Math.min(list.length - 1, (current < 0 ? 0 : current) + delta))
+    actions.selectEntry(list[index].entry.path, 'range')
     focusPath(list[index].entry.path)
   }
 
@@ -312,11 +347,24 @@ export function Tree() {
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        moveFocus(1)
+        if (e.shiftKey) extendFocus(1)
+        else moveFocus(1)
         break
       case 'ArrowUp':
         e.preventDefault()
-        moveFocus(-1)
+        if (e.shiftKey) extendFocus(-1)
+        else moveFocus(-1)
+        break
+      case 'Escape':
+        e.preventDefault()
+        actions.clearSelection()
+        break
+      case 'a':
+      case 'A':
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          actions.selectAll()
+        }
         break
       case 'Home':
         e.preventDefault()
@@ -340,7 +388,7 @@ export function Tree() {
         break
       case 'Enter':
         e.preventDefault()
-        activate(row.entry)
+        open(row.entry)
         break
       case 'F2':
         e.preventDefault()
@@ -355,6 +403,7 @@ export function Tree() {
         class={`min-h-0 flex-1 overflow-auto${dropTarget() === '' ? ' ring-1 ring-ring ring-inset' : ''}`}
         role="tree"
         aria-label="Project files"
+        aria-multiselectable="true"
         ref={container}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
@@ -383,11 +432,12 @@ export function Tree() {
                 <Row
                   row={row}
                   active={store.active === row.entry.path}
+                  selected={selectedSet().has(row.entry.path)}
                   tabbable={tabbable() === row.entry.path}
                   renaming={renaming() === row.entry.path}
                   renameValue={renameValue()}
                   dropTarget={dropTarget() === row.entry.path}
-                  onActivate={() => activate(row.entry)}
+                  onActivate={(e) => activate(row.entry, e)}
                   onFocus={() => setFocusedPath(row.entry.path)}
                   onStartRename={() => startRename(row.entry.path)}
                   onRenameInput={setRenameValue}
@@ -432,6 +482,21 @@ export function Tree() {
           <div class="p-2 text-muted-foreground">empty project</div>
         </Show>
       </div>
+
+      <Show when={store.selected.length > 0}>
+        <div
+          ref={bar}
+          class="flex h-8 flex-none items-center gap-2 border-t border-border px-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span class="min-w-0 flex-1 truncate">
+            {store.selected.length} selected
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => actions.clearSelection()}>
+            Clear
+          </Button>
+        </div>
+      </Show>
 
       <Dialog
         open={pending() !== null}

@@ -41,7 +41,12 @@ test.afterAll(() => {
 /** Opens the temp project through the home screen's folder picker. */
 async function openProject(page: Page): Promise<void> {
   await page.goto(url)
-  await page.getByRole('button', { name: 'Open folder' }).click()
+  // The server keeps a root across tests in this file: get back to Home first.
+  const home = page.getByRole('button', { name: 'Home' })
+  const open = page.getByRole('button', { name: 'Open folder' })
+  await expect(home.or(open).first()).toBeVisible()
+  if (await home.isVisible()) await home.click()
+  await open.click()
   const dialog = page.getByRole('dialog')
   const pathInput = dialog.getByRole('textbox', { name: 'Folder path' })
   await pathInput.fill(project)
@@ -91,4 +96,28 @@ test('moves a root file into a folder and back to the root', async ({ page }) =>
   await expect(page.locator('[data-tree-path="shared/.dockerignore"]')).toHaveCount(0)
   expect(fs.readFileSync(path.join(project, '.dockerignore'), 'utf8')).toBe('node_modules\n')
   expect(fs.existsSync(path.join(project, 'shared', '.dockerignore'))).toBe(false)
+})
+
+test('multi-selects with Ctrl and Shift and clears with Escape', async ({ page }) => {
+  await openProject(page)
+  const row = (p: string) => page.locator(`[data-tree-path="${p}"]`)
+  const selected = page.locator('[role="treeitem"][aria-selected="true"]')
+
+  // A plain click selects one row; Ctrl+click adds without opening.
+  await row('README.md').click()
+  await expect(selected).toHaveCount(1)
+  await row('shared').click({ modifiers: ['Control'] })
+  await expect(selected).toHaveCount(2)
+  await expect(row('shared')).toHaveAttribute('aria-expanded', 'false')
+
+  // Shift+click ranges over the visible flattened order.
+  await row('shared').click() // expands, selects only shared
+  await row('README.md').click()
+  await row('shared').click({ modifiers: ['Shift'] })
+  await expect(selected).toHaveCount(4) // shared, its two children, README.md
+  await expect(page.getByRole('status')).toContainText('4 selected')
+
+  await page.keyboard.press('Escape')
+  await expect(selected).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveCount(0)
 })

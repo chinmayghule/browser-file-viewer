@@ -128,10 +128,17 @@ export function Tabs() {
   )
 
   const scrollStrip = (delta: number) => strip?.scrollBy({ left: delta, behavior: 'smooth' })
+  const sidebarRight = () => store.settings.sidebarSide === 'right'
 
   return (
     <div class="flex items-stretch border-b border-border bg-sidebar text-xs">
-      <div class="flex flex-none items-center px-1">
+      {/* The toggle lives on the sidebar's edge, whichever side that is, so it
+          reads as part of the sidebar instead of a stray left-side control. */}
+      <div
+        class={`flex flex-none items-center border-border px-1 ${
+          sidebarRight() ? 'order-last border-l' : 'border-r'
+        }`}
+      >
         <button
           type="button"
           class={ICON_BUTTON}

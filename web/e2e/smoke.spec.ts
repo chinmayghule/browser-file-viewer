@@ -112,6 +112,9 @@ test('keeps the full-height layout with the sidebar on the right', async ({ page
   expect(tabs?.y ?? 999).toBeLessThan(100)
   const aside = await page.getByRole('treeitem', { name: /hello\.ts/ }).boundingBox()
   expect(aside?.x ?? 0).toBeGreaterThan((await page.viewportSize())!.width / 2 - 100)
+  // The visibility toggle follows the sidebar to its side instead of staying left.
+  const toggle = await page.getByRole('button', { name: 'Toggle sidebar' }).boundingBox()
+  expect(toggle?.x ?? 0).toBeGreaterThan((await page.viewportSize())!.width / 2)
 })
 
 test('renders the markdown preview', async ({ page }) => {

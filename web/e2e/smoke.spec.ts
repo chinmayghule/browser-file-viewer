@@ -27,6 +27,15 @@ test.beforeAll(async () => {
     path.join(project, 'mermaid.md'),
     '# Mermaid\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|Yes| C[End]\n```\n',
   )
+  fs.writeFileSync(
+    path.join(project, 'icon.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#3b82f6"/></svg>\n',
+  )
+  // A 1x1 transparent PNG.
+  fs.writeFileSync(
+    path.join(project, 'pixel.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+  )
   fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
@@ -133,6 +142,31 @@ test('renders a mermaid fence as an SVG diagram', async ({ page }) => {
   // The lazy mermaid chunk is large: Firefox can take several seconds cold.
   await expect(holder.locator('svg')).toBeVisible({ timeout: 15_000 })
   await expect(holder).not.toHaveClass(/mermaid-error/)
+})
+
+test('previews SVG and raster images, with the SVG code view reachable', async ({ page }) => {
+  await page.goto(url)
+
+  await page.getByRole('treeitem', { name: /icon\.svg/ }).click()
+  const svg = page.locator('.image-preview img')
+  await expect(svg).toHaveAttribute('alt', 'icon.svg')
+  await expect(svg).toBeVisible()
+  expect(await svg.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+
+  // SVG is text: raw mode is the editor, and preview brings the image back.
+  const header = page.locator('header')
+  await header.getByRole('button', { name: 'Raw', exact: true }).click()
+  await expect(page.locator('.cm-content')).toContainText('<svg')
+  await header.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.locator('.image-preview img')).toBeVisible()
+
+  // Raster images stream from /api/raw and have no code view.
+  await page.getByRole('treeitem', { name: /pixel\.png/ }).click()
+  const png = page.locator('.image-preview img')
+  await expect(png).toHaveAttribute('alt', 'pixel.png')
+  await expect(png).toBeVisible()
+  expect(await png.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+  await expect(page.getByRole('button', { name: 'Raw', exact: true })).toHaveCount(0)
 })
 
 test('zooms the preview and the editor from the viewer header', async ({ page }) => {

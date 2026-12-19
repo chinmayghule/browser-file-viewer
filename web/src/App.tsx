@@ -1,10 +1,11 @@
 import { createEffect, createSignal, Show } from 'solid-js'
-import { actions, isMarkdown, store } from './state/store'
+import { actions, previewKind, store } from './state/store'
 import { Tabs } from './components/Tabs'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
+import { ImagePreview } from './components/ImagePreview'
 import { ViewerHeader } from './components/ViewerHeader'
 import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
@@ -203,24 +204,32 @@ export default function App() {
                       <Show when={activeTab()}>{(tab) => <ViewerHeader tab={tab()} />}</Show>
                       <section class="flex min-h-0 flex-1">
                         <Show when={activeTab()} fallback={<EmptyState />}>
-                          {(tab) => (
-                            <Show
-                              when={tab().mode === 'preview' && isMarkdown(tab().path)}
-                              fallback={
-                                <Editor
-                                  path={tab().path}
-                                  doc={tab().doc}
-                                  openTabs={store.tabs.map((t) => t.path)}
-                                  zoom={tab().zoom}
-                                  onChange={actions.setDoc}
-                                  onSave={(p) => void actions.save(p)}
-                                  onCursor={(line, col) => actions.setCursor(line, col)}
-                                />
-                              }
-                            >
-                              <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
-                            </Show>
-                          )}
+                          {(tab) => {
+                            const kind = () => (tab().mode === 'preview' ? previewKind(tab().path) : null)
+                            return (
+                              <Show
+                                when={kind()}
+                                fallback={
+                                  <Editor
+                                    path={tab().path}
+                                    doc={tab().doc}
+                                    openTabs={store.tabs.map((t) => t.path)}
+                                    zoom={tab().zoom}
+                                    onChange={actions.setDoc}
+                                    onSave={(p) => void actions.save(p)}
+                                    onCursor={(line, col) => actions.setCursor(line, col)}
+                                  />
+                                }
+                              >
+                                <Show
+                                  when={kind() === 'markdown'}
+                                  fallback={<ImagePreview path={tab().path} zoom={tab().zoom} />}
+                                >
+                                  <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
+                                </Show>
+                              </Show>
+                            )
+                          }}
                         </Show>
                       </section>
                     </>

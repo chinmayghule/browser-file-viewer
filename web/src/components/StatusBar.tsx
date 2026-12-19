@@ -1,7 +1,7 @@
 import { createMemo, Show } from 'solid-js'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { actions, isDirty, isMarkdown, store } from '../state/store'
+import { actions, hasCodeView, isDirty, store } from '../state/store'
 import { getFileStats } from '../lib/fileStats'
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
@@ -58,7 +58,7 @@ export function StatusBar() {
             <span class={`flex-none ${isDirty(tab()) ? 'text-[var(--highlight)]' : ''}`}>
               {isDirty(tab()) ? 'modified' : 'saved'}
             </span>
-            <Show when={isMarkdown(tab().path)}>
+            <Show when={hasCodeView(tab().path)}>
               <button
                 type="button"
                 class="flex-none cursor-pointer rounded border border-border px-1.5 text-xs text-muted-foreground hover:text-foreground"

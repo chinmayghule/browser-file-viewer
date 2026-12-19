@@ -2,6 +2,7 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
+import { isImagePath, isRasterImagePath, isSvgPath } from '../lib/fileKinds'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
@@ -277,6 +278,23 @@ const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
 /** Markdown files open rendered by default. */
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
 
+/** Raster images have no text view, so they never leave the preview. */
+export const isRasterImage = (path: string) => isRasterImagePath(path)
+
+/** Files with a preview and a meaningful code view (the raw toggle). */
+export const hasCodeView = (path: string) => isMarkdown(path) || isSvgPath(path)
+
+export type PreviewKind = 'markdown' | 'image'
+
+/** Which preview a path renders, or null when it opens in the editor. */
+export function previewKind(path: string): PreviewKind | null {
+  if (isMarkdown(path)) return 'markdown'
+  if (isImagePath(path)) return 'image'
+  return null
+}
+
+const defaultMode = (path: string): Tab['mode'] => (previewKind(path) ? 'preview' : 'edit')
+
 // Solid 2 stores update as drafts: mutate inside the callback, return nothing.
 const update = (patch: Partial<State>) =>
   setState((s) => {
@@ -457,11 +475,19 @@ export const actions = {
       if (!current()) return
       if (known.has(path)) continue
       try {
-        const doc = await api.read(path)
+        const raster = isRasterImagePath(path)
+        const doc = raster ? '' : await api.read(path)
         if (!current()) return
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
+          s.tabs.push({
+            path,
+            doc,
+            saved: doc,
+            mode: raster ? 'preview' : mode,
+            changedOnDisk: false,
+            zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM,
+          })
         })
       } catch {
         // deleted since the last session
@@ -537,15 +563,20 @@ export const actions = {
       update({ active: path })
       return
     }
-    try {
-      const doc = await api.read(path)
-      setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
-        s.active = path
-      })
-    } catch (err) {
-      update({ status: `open ${path} failed: ${(err as Error).message}` })
+    // Raster images are not text: the preview streams them from /api/raw.
+    let doc = ''
+    if (!isRasterImagePath(path)) {
+      try {
+        doc = await api.read(path)
+      } catch (err) {
+        update({ status: `open ${path} failed: ${(err as Error).message}` })
+        return
+      }
     }
+    setState((s) => {
+      s.tabs.push({ path, doc, saved: doc, mode: defaultMode(path), changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
+      s.active = path
+    })
   },
 
   closeTab(path: string): void {

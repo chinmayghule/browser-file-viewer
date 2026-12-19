@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { actions, api, isDirty, isMarkdown, store, type Tab } from './store'
+import { actions, api, hasCodeView, isDirty, isMarkdown, previewKind, store, type Tab } from './store'
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
 
 // Tabs are only created through openFile, so the network client is stubbed.
@@ -139,6 +139,37 @@ describe('toggleMode', () => {
     expect(store.tabs[0].mode).toBe('edit')
     actions.toggleMode('notes.md')
     expect(store.tabs[0].mode).toBe('preview')
+  })
+})
+
+describe('image tabs', () => {
+  it('opens a raster image in preview without reading it as text', async () => {
+    await actions.openFile('logo.png')
+
+    expect(store.tabs).toHaveLength(1)
+    expect(store.tabs[0]).toMatchObject({ path: 'logo.png', doc: '', saved: '', mode: 'preview' })
+    expect(api.read).not.toHaveBeenCalled()
+  })
+
+  it('opens an SVG as a text preview that keeps the code view', async () => {
+    vi.mocked(api.read).mockResolvedValueOnce('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    await actions.openFile('icon.svg')
+
+    expect(store.tabs[0]).toMatchObject({ path: 'icon.svg', mode: 'preview' })
+    expect(store.tabs[0].doc).toContain('<svg')
+    expect(hasCodeView('icon.svg')).toBe(true)
+    expect(hasCodeView('logo.png')).toBe(false)
+    expect(previewKind('icon.svg')).toBe('image')
+    expect(previewKind('README.md')).toBe('markdown')
+    expect(previewKind('main.go')).toBeNull()
+  })
+
+  it('still reports a text file that cannot be read', async () => {
+    vi.mocked(api.read).mockRejectedValueOnce(new Error('gone'))
+    await actions.openFile('missing.md')
+
+    expect(store.tabs).toHaveLength(0)
+    expect(store.status).toContain('open missing.md failed')
   })
 })
 

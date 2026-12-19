@@ -112,6 +112,8 @@ each, merged in order with the full gates). Numbers are the owner's.
   parity, then removed in one commit.
 - Lean means the shipped product: small bundle, fast UI, quiet server - not asceticism.
 - Commits: atomic, on `dev`, pushed after each verified unit (`AGENTS.md`).
+- At most 2 subagents run concurrently (owner, 2026-12-19 - machine load). Prefer the
+  light worker for small, precisely scoped tasks.
 
 ## Shipped
 

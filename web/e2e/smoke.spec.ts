@@ -97,6 +97,23 @@ test('keeps the tree virtualized for a large directory', async ({ page }) => {
   expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
 })
 
+test('keeps the full-height layout with the sidebar on the right', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({ version: 2, settings: { sidebarSide: 'right' }, lspEnabled: false, sidebarOpen: true, fileZooms: {} }),
+    )
+  })
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible()
+  // The grid must not push the main column into an implicit second row.
+  const tabs = await page.getByRole('tablist').boundingBox()
+  expect(tabs?.y ?? 999).toBeLessThan(100)
+  const aside = await page.getByRole('treeitem', { name: /hello\.ts/ }).boundingBox()
+  expect(aside?.x ?? 0).toBeGreaterThan((await page.viewportSize())!.width / 2 - 100)
+})
+
 test('renders the markdown preview', async ({ page }) => {
   await page.goto(url)
   await page.getByRole('treeitem', { name: /README\.md/ }).click()

@@ -156,7 +156,7 @@ export default function App() {
     <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
       <aside
         class={`relative row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
-          sidebarRight() ? 'col-start-2 border-l border-border' : 'border-r border-border'
+          sidebarRight() ? 'col-start-2 border-l border-border' : 'col-start-1 border-r border-border'
         }`}
       >
         <Search />
@@ -169,7 +169,7 @@ export default function App() {
           aria-hidden="true"
         />
       </aside>
-      <div class="flex min-h-0 min-w-0 flex-col">
+      <div class={`row-start-1 flex min-h-0 min-w-0 flex-col ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
         <Tabs />
         <Show when={activeTab()?.changedOnDisk}>
           <div
@@ -217,7 +217,9 @@ export default function App() {
           </Show>
         </section>
       </div>
-      <StatusBar />
+      <div class={`row-start-2 ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
+        <StatusBar />
+      </div>
       <Settings />
     </div>
   )

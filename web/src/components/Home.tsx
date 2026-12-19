@@ -121,7 +121,7 @@ export function Home() {
 
   return (
     <div class="flex h-full min-h-0 flex-1 flex-col overflow-auto bg-background">
-      <div class="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-8 px-6 py-12">
+      <div class="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 px-4 py-8 sm:gap-8 sm:px-6 sm:py-12">
         <header class="flex flex-col items-center gap-4 text-center">
           <div class="grid size-14 place-items-center rounded-2xl border border-border bg-sidebar text-foreground shadow-sm">
             <BrandMark />

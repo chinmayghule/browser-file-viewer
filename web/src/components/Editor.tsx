@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from 'solid-js'
-import { Compartment, EditorState, type StateEffect } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, type StateEffect } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -28,6 +28,16 @@ type Props = {
   onChange: (path: string, doc: string) => void
   onSave: (path: string) => void
   onCursor: (line: number, col: number) => void
+  onScroll: (path: string, scroll: number) => void
+}
+
+/** Offset of a 1-based line/col caret in a doc string, clamped to its bounds. */
+function cursorOffset(doc: string, cursor: { line: number; col: number }): number {
+  const lines = doc.split('\n')
+  const line = Math.min(Math.max(1, cursor.line), lines.length)
+  let offset = 0
+  for (let i = 0; i < line - 1; i++) offset += lines[i].length + 1
+  return offset + Math.min(Math.max(0, cursor.col - 1), lines[line - 1].length)
 }
 
 /**
@@ -106,10 +116,14 @@ export function Editor(props: Props) {
   const fontCompartment = new Compartment()
   const indentCompartment = new Compartment()
   let shown = ''
+  let scrollListening = false
 
   const makeState = (path: string, doc: string): EditorState => {
+    const tab = store.tabs.find((t) => t.path === path)
     return EditorState.create({
       doc,
+      // A reopened tab comes back at its saved caret instead of the top.
+      selection: EditorSelection.cursor(tab ? cursorOffset(doc, tab.cursor) : 0),
       extensions: [
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -221,10 +235,19 @@ export function Editor(props: Props) {
     if (view && shown === path && view.state === state) view.dispatch({ effects })
   }
 
+  /** Keeps the store's per-tab scroll offset current for the session. */
+  const onScroll = () => {
+    if (view && shown) props.onScroll(shown, view.scrollDOM.scrollTop)
+  }
+
   const show = (path: string, doc: string): void => {
     if (!host) return
     view ??= new EditorView({ parent: host })
     const current = view
+    if (!scrollListening) {
+      scrollListening = true
+      current.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+    }
     if (shown && shown !== path) states.set(shown, current.state)
     shown = path
     for (const p of [...states.keys()]) {
@@ -234,6 +257,8 @@ export function Editor(props: Props) {
     states.set(path, state)
     current.setState(state)
     current.focus()
+    // A reopened tab returns to its saved scroll offset.
+    current.scrollDOM.scrollTop = store.tabs.find((t) => t.path === path)?.scroll ?? 0
     const head = state.selection.main.head
     const line = state.doc.lineAt(head)
     props.onCursor(line.number, head - line.from + 1)
@@ -284,7 +309,10 @@ export function Editor(props: Props) {
     },
   )
 
-  onCleanup(() => view?.destroy())
+  onCleanup(() => {
+    view?.scrollDOM.removeEventListener('scroll', onScroll)
+    view?.destroy()
+  })
 
   return <div class="min-h-0 min-w-0 flex-1" ref={host} />
 }

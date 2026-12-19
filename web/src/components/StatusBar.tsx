@@ -51,16 +51,16 @@ export function StatusBar() {
       >
         {(tab) => (
           <>
-            <span class="flex-none">{language()}</span>
+            <span class="flex-none max-sm:hidden">{language()}</span>
             <span class="flex-none" title="Editor indentation">
               {indent()}
             </span>
             <span class="flex-none">
               Ln {store.cursor.line}, Col {store.cursor.col}
             </span>
-            <span class="flex-none">{stats().lines} lines</span>
-            <span class="flex-none">{stats().words} words</span>
-            <span class="flex-none">{stats().chars} chars</span>
+            <span class="flex-none max-sm:hidden">{stats().lines} lines</span>
+            <span class="flex-none max-sm:hidden">{stats().words} words</span>
+            <span class="flex-none max-sm:hidden">{stats().chars} chars</span>
             <span class={`flex-none ${isDirty(tab()) ? 'text-[var(--highlight)]' : ''}`}>
               {isDirty(tab()) ? 'modified' : 'saved'}
             </span>
@@ -74,14 +74,14 @@ export function StatusBar() {
                 {tab().mode === 'preview' ? 'raw' : 'preview'}
               </button>
             </Show>
-            <span class="flex-none" title="File zoom (Alt +/-)">
+            <span class="flex-none max-sm:hidden" title="File zoom (Alt +/-)">
               File {percent(tab().zoom)}
             </span>
           </>
         )}
       </Show>
 
-      <span class="flex-none" title="App zoom (Ctrl +/-)">
+      <span class="flex-none max-sm:hidden" title="App zoom (Ctrl +/-)">
         App {percent(store.settings.zoom)}
       </span>
     </div>

@@ -135,10 +135,11 @@ func (p *Proc) stop() {
 
 // Manager owns one server process per language for a project root.
 type Manager struct {
-	root  string
-	mu    sync.Mutex
-	procs map[string]*Proc
-	done  chan struct{}
+	root   string
+	mu     sync.Mutex
+	procs  map[string]*Proc
+	done   chan struct{}
+	closed bool
 }
 
 // NewManager starts idle reaping for root.
@@ -149,9 +150,13 @@ func NewManager(root string) *Manager {
 }
 
 // Get returns the running server for lang, spawning it lazily if needed.
+// A closed manager never spawns: the root it served is gone.
 func (m *Manager) Get(lang string) (*Proc, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errors.New("lsp: manager closed")
+	}
 	if p := m.procs[lang]; p != nil && !p.dead() {
 		p.touch()
 		return p, nil
@@ -204,13 +209,20 @@ func (m *Manager) reap() {
 	}
 }
 
-// Close shuts every server down and stops reaping.
+// Close shuts every server down and stops reaping. It is safe to call twice
+// and safe to race with Get: a closed manager never spawns a new process.
 func (m *Manager) Close() {
-	close(m.done)
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, p := range m.procs {
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	close(m.done)
+	procs := m.procs
+	m.procs = map[string]*Proc{}
+	m.mu.Unlock()
+	for _, p := range procs {
 		p.stop()
 	}
-	m.procs = map[string]*Proc{}
 }

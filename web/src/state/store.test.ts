@@ -634,7 +634,7 @@ describe('closeProject', () => {
     expect(store.searchResults).toEqual([])
     // The closed project's tabs are remembered for the next open.
     const sessions = JSON.parse(localStorage.getItem('bfv-sessions') ?? '{}')
-    expect(sessions['/work/alpha'].tabs).toEqual([{ path: 'a.ts', mode: 'edit' }])
+    expect(sessions['/work/alpha'].tabs).toEqual([{ path: 'a.ts', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 }])
     expect(sessions['/work/alpha'].expanded).toEqual(['', 'src'])
   })
 
@@ -659,6 +659,9 @@ describe('closeProject', () => {
     expect(store.rootPath).toBe('')
     expect(store.tabs).toEqual([])
     expect(store.active).toBeNull()
+  })
+})
+
 describe('cursor and scroll in the session', () => {
   it('saves each tab cursor and scroll and restores them on reopen', async () => {
     await actions.loadInfo()

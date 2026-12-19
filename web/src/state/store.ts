@@ -4,6 +4,8 @@ import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
+import { readJSON, writeJSON } from '../lib/storage'
+import { readCursor, readScroll, saveSession, sessions } from './session'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -41,6 +43,10 @@ export type Tab = {
   changedOnDisk: boolean
   /** Per-file zoom factor applied to the editor font. */
   zoom: number
+  /** Caret position in this tab, 1-based; restored when the tab reopens. */
+  cursor: { line: number; col: number }
+  /** Editor scroll offset in px; restored when the tab reopens. */
+  scroll: number
 }
 
 type State = {
@@ -155,37 +161,8 @@ const restored = readSettings()
 /** A folder in the home screen's recents list. */
 export type Recent = { path: string; name: string; at: number }
 
-/** What survives a reload for one root: no file contents, only what to reopen. */
-export type Session = {
-  root: string
-  tabs: { path: string; mode: Tab['mode'] }[]
-  active: string | null
-  expanded: string[]
-}
-
 const RECENTS_KEY = 'bfv-recents'
 const MAX_RECENTS = 10
-/** Per-root sessions; the old single blob was 'bfv-session'. */
-const SESSIONS_KEY = 'bfv-sessions'
-const LEGACY_SESSION_KEY = 'bfv-session'
-const MAX_SESSIONS = 10
-
-function readJSON<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch {
-    return null
-  }
-}
-
-function writeJSON(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // storage full or unavailable: losing this is fine
-  }
-}
 
 /** Recents from storage, most recent first, malformed entries dropped. */
 function readRecents(): Recent[] {
@@ -197,45 +174,6 @@ function readRecents(): Recent[] {
         !!r && typeof r.path === 'string' && r.path !== '' && typeof r.name === 'string' && Number.isFinite(r.at),
     )
     .slice(0, MAX_RECENTS)
-}
-
-/**
- * Every root's session, keyed by root path. The legacy single blob is folded
- * in under its root so an upgrade keeps the last project's tabs.
- */
-function readSessions(): Record<string, Session> {
-  const map = readJSON<Record<string, Session>>(SESSIONS_KEY)
-  if (map && typeof map === 'object' && !Array.isArray(map)) {
-    const clean: Record<string, Session> = {}
-    for (const [root, session] of Object.entries(map)) {
-      if (session && typeof session === 'object' && Array.isArray(session.tabs) && Array.isArray(session.expanded)) {
-        clean[root] = { ...session, root }
-      }
-    }
-    if (Object.keys(clean).length) return clean
-  }
-  const legacy = readJSON<Session>(LEGACY_SESSION_KEY)
-  if (legacy && typeof legacy.root === 'string' && legacy.root && Array.isArray(legacy.tabs)) {
-    return { [legacy.root]: { ...legacy, expanded: legacy.expanded ?? [] } }
-  }
-  return {}
-}
-
-// Kept in memory so a root switch never loses another root's session.
-const sessions = readSessions()
-
-function writeSessions(): void {
-  writeJSON(SESSIONS_KEY, Object.fromEntries(Object.entries(sessions).slice(-MAX_SESSIONS)))
-}
-
-/** Stores one root's session, newest last so the oldest root is dropped first. */
-function saveSession(session: Session): void {
-  delete sessions[session.root]
-  sessions[session.root] = session
-  for (const root of Object.keys(sessions).slice(0, Math.max(0, Object.keys(sessions).length - MAX_SESSIONS))) {
-    delete sessions[root]
-  }
-  writeSessions()
 }
 
 const api = new Api(takeToken())
@@ -468,7 +406,7 @@ export const actions = {
     if (!state.rootPath || applyingRoot) return
     saveSession({
       root: state.rootPath,
-      tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode })),
+      tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode, cursor: t.cursor, scroll: t.scroll })),
       active: state.active,
       expanded: Object.keys(state.expanded).filter((p) => state.expanded[p]),
     })
@@ -491,7 +429,7 @@ export const actions = {
     // Store updates apply in batches, so don't trust state.tabs right after a
     // push: track what is (or will be) open locally.
     const known = new Set(state.tabs.map((t) => t.path))
-    for (const { path, mode } of session.tabs) {
+    for (const { path, mode, cursor, scroll } of session.tabs) {
       if (!current()) return
       if (known.has(path)) continue
       try {
@@ -499,7 +437,16 @@ export const actions = {
         if (!current()) return
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
+          s.tabs.push({
+            path,
+            doc,
+            saved: doc,
+            mode,
+            changedOnDisk: false,
+            zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM,
+            cursor: readCursor(cursor),
+            scroll: readScroll(scroll),
+          })
         })
       } catch {
         // deleted since the last session
@@ -581,7 +528,16 @@ export const actions = {
     try {
       const doc = await api.read(path)
       setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
+        s.tabs.push({
+          path,
+          doc,
+          saved: doc,
+          mode: isMarkdown(path) ? 'preview' : 'edit',
+          changedOnDisk: false,
+          zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM,
+          cursor: { line: 1, col: 1 },
+          scroll: 0,
+        })
         s.active = path
       })
       scheduleSessionPersist()
@@ -630,6 +586,16 @@ export const actions = {
     setState((s) => {
       s.cursor.line = line
       s.cursor.col = col
+      const tab = s.tabs.find((t) => t.path === s.active)
+      if (tab) tab.cursor = { line, col }
+    })
+  },
+
+  /** Remembers the editor scroll offset of one tab for the session. */
+  setScroll(path: string, scroll: number): void {
+    setState((s) => {
+      const tab = s.tabs.find((t) => t.path === path)
+      if (tab) tab.scroll = Math.max(0, Math.round(scroll))
     })
   },
 

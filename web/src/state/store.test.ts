@@ -43,6 +43,8 @@ const tab = (doc: string, saved = doc): Tab => ({
   mode: 'edit',
   changedOnDisk: false,
   zoom: 1,
+  cursor: { line: 1, col: 1 },
+  scroll: 0,
 })
 
 describe('helpers', () => {
@@ -221,8 +223,8 @@ describe('persistSession', () => {
       '/repo': {
         root: '/repo',
         tabs: [
-          { path: 'notes.md', mode: 'preview' },
-          { path: 'main.go', mode: 'edit' },
+          { path: 'notes.md', mode: 'preview', cursor: { line: 1, col: 1 }, scroll: 0 },
+          { path: 'main.go', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 },
         ],
         active: 'main.go',
         expanded: ['', 'src'],
@@ -240,7 +242,12 @@ describe('session persistence on change', () => {
     vi.runAllTimers()
 
     expect(storedSession()).toEqual({
-      '/repo': { root: '/repo', tabs: [{ path: 'a.txt', mode: 'edit' }], active: 'a.txt', expanded: [''] },
+      '/repo': {
+        root: '/repo',
+        tabs: [{ path: 'a.txt', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 }],
+        active: 'a.txt',
+        expanded: [''],
+      },
     })
   })
 
@@ -252,7 +259,7 @@ describe('session persistence on change', () => {
     actions.closeTab('a.txt')
     vi.runAllTimers()
 
-    expect(storedSession()['/repo'].tabs).toEqual([{ path: 'b.txt', mode: 'edit' }])
+    expect(storedSession()['/repo'].tabs).toEqual([{ path: 'b.txt', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 }])
     expect(storedSession()['/repo'].active).toBe('b.txt')
   })
 
@@ -458,6 +465,43 @@ describe('per-root sessions', () => {
     expect(keys).toContain('/work/s12')
     expect(keys).not.toContain('/work/s1')
     expect(keys).not.toContain('/work/s2')
+  })
+})
+
+describe('cursor and scroll in the session', () => {
+  it('saves each tab cursor and scroll and restores them on reopen', async () => {
+    await actions.loadInfo()
+    await open('a.txt', 'b.txt')
+    actions.activate('a.txt')
+    actions.setCursor(3, 7)
+    actions.setScroll('a.txt', 120)
+    actions.setScroll('b.txt', 40)
+    actions.persistSession()
+
+    const fresh = await freshStore()
+    vi.mocked(fresh.api.info).mockResolvedValue({ root: '/repo', name: 'repo' })
+    await fresh.actions.boot()
+
+    const restored = fresh.store.tabs.map((t) => ({ path: t.path, cursor: t.cursor, scroll: t.scroll }))
+    expect(restored).toEqual([
+      { path: 'a.txt', cursor: { line: 3, col: 7 }, scroll: 120 },
+      { path: 'b.txt', cursor: { line: 1, col: 1 }, scroll: 40 },
+    ])
+  })
+
+  it('loads blobs written before cursor and scroll were stored', async () => {
+    localStorage.setItem(
+      'bfv-sessions',
+      JSON.stringify({
+        '/repo': { root: '/repo', tabs: [{ path: 'old.ts', mode: 'edit' }], active: 'old.ts', expanded: [''] },
+      }),
+    )
+    const fresh = await freshStore()
+    vi.mocked(fresh.api.info).mockResolvedValue({ root: '/repo', name: 'repo' })
+
+    await fresh.actions.boot()
+
+    expect(fresh.store.tabs[0]).toMatchObject({ path: 'old.ts', cursor: { line: 1, col: 1 }, scroll: 0 })
   })
 })
 

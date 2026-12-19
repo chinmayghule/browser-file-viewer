@@ -130,12 +130,12 @@ test('zooms the preview and the editor from the viewer header', async ({ page })
 
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await page.getByRole('button', { name: 'Zoom in' }).click()
-  await expect(page.getByRole('button', { name: /Zoom 120%/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Zoom 110%/ })).toBeVisible()
   const after = parseFloat(await preview.evaluate((el) => getComputedStyle(el).fontSize))
   expect(after).toBeGreaterThan(before)
 
   // The percentage is editable and clamps to 50-300%.
-  await page.getByRole('button', { name: /Zoom 120%/ }).click()
+  await page.getByRole('button', { name: /Zoom 110%/ }).click()
   const input = page.getByRole('textbox', { name: 'Zoom percentage' })
   await input.fill('1000')
   await input.press('Enter')

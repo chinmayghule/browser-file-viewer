@@ -62,7 +62,7 @@ function CloseIcon() {
 }
 
 const ICON_BUTTON =
-  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40'
+  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50'
 
 /** Open-file tabs: sidebar toggle, draggable tabs, overflow arrows and horizontal wheel scroll. */
 export function Tabs() {

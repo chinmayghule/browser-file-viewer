@@ -79,7 +79,7 @@ function HomeIcon() {
 }
 
 const ICON_BUTTON =
-  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40'
+  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50'
 
 /** The project name: the basename of the served root, '/' for the filesystem root. */
 function projectName(): string {

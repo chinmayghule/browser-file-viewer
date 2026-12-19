@@ -288,8 +288,7 @@ export function Settings() {
           </div>
         </div>
 
-        {/* bg-muted is shadowed by an app alias, so the band uses accent. */}
-        <DialogFooter class="bg-accent/50">
+        <DialogFooter>
           <Button variant="outline" onClick={() => actions.resetSettings()}>
             Reset to defaults
           </Button>

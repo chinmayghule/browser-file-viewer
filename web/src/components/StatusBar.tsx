@@ -3,6 +3,7 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { actions, isDirty, isMarkdown, store } from '../state/store'
 import { getFileStats } from '../lib/fileStats'
+import { formatShortcut } from '../lib/shortcuts'
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
@@ -68,14 +69,14 @@ export function StatusBar() {
                 {tab().mode === 'preview' ? 'raw' : 'preview'}
               </button>
             </Show>
-            <span class="flex-none" title="File zoom (Alt +/-)">
+            <span class="flex-none" title={`File zoom (${formatShortcut(store.settings.shortcuts.fileZoomIn)} / ${formatShortcut(store.settings.shortcuts.fileZoomOut)})`}>
               File {percent(tab().zoom)}
             </span>
           </>
         )}
       </Show>
 
-      <span class="flex-none" title="App zoom (Ctrl +/-)">
+      <span class="flex-none" title={`App zoom (${formatShortcut(store.settings.shortcuts.appZoomIn)} / ${formatShortcut(store.settings.shortcuts.appZoomOut)})`}>
         App {percent(store.settings.zoom)}
       </span>
     </div>

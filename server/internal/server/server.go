@@ -26,6 +26,13 @@ const TokenHeader = "X-BFV-Token"
 // TokenCookie carries the token for subresource requests.
 const TokenCookie = "bfv_token"
 
+const (
+	// maxSearchResults caps the hits streamed by one search request.
+	maxSearchResults = 1000
+	// sniffLen is the prefix http.DetectContentType inspects.
+	sniffLen = 512
+)
+
 // NewToken returns a random per-session token (32 bytes, URL-safe base64).
 func NewToken() string {
 	b := make([]byte, 32)
@@ -176,7 +183,7 @@ func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 
 	ct := mime.TypeByExtension(filepath.Ext(path))
 	if ct == "" {
-		probe := make([]byte, 512)
+		probe := make([]byte, sniffLen)
 		n, err := io.ReadFull(f, probe)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 			s.fsError(w, err)
@@ -225,7 +232,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
 	enc := json.NewEncoder(w)
-	err := s.root.Search(r.Context(), r.URL.Query().Get("path"), q, 1000, func(m fsops.Match) error {
+	err := s.root.Search(r.Context(), r.URL.Query().Get("path"), q, maxSearchResults, func(m fsops.Match) error {
 		if err := enc.Encode(m); err != nil {
 			return err
 		}

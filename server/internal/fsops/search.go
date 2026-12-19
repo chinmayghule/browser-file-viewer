@@ -24,6 +24,10 @@ const (
 	MaxSearchFile = 5 << 20
 	// maxMatchLen truncates long lines in results.
 	maxMatchLen = 400
+	// scanBufSize is the scanner's initial buffer; maxScanLine is the longest
+	// line it accepts before erroring.
+	scanBufSize = 64 << 10
+	maxScanLine = 1 << 20
 )
 
 // ignoredDirs are never watched, listed by search, or reported.
@@ -94,7 +98,7 @@ func (r *Root) Search(ctx context.Context, dir, query string, limit int, emit fu
 			return nil // binary
 		}
 		scanner := bufio.NewScanner(io.MultiReader(bytes.NewReader(head[:n]), f))
-		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+		scanner.Buffer(make([]byte, scanBufSize), maxScanLine)
 		for line := 1; scanner.Scan(); line++ {
 			text := scanner.Text()
 			if !re.MatchString(text) {

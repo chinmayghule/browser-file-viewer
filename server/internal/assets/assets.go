@@ -16,6 +16,9 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 	"img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws: wss:; " +
 	"worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
+// immutableCache is for hashed asset names: the content behind a URL never changes.
+const immutableCache = "public, max-age=31536000, immutable"
+
 // Handler serves the embedded build.
 func Handler() http.Handler {
 	sub, err := fs.Sub(embedded, "dist")
@@ -45,7 +48,7 @@ func NewHandler(dist fs.FS) http.Handler {
 		if f, err := dist.Open(p); err == nil {
 			f.Close()
 			if strings.HasPrefix(p, "assets/") {
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				w.Header().Set("Cache-Control", immutableCache)
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
 			}

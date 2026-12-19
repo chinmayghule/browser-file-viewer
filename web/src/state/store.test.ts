@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { actions, api, isDirty, isMarkdown, store, type Tab } from './store'
+import { FILE_ZOOM } from '../lib/constants'
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
 
 // Tabs are only created through openFile, so the network client is stubbed.
@@ -93,14 +94,48 @@ describe('closeTab', () => {
 })
 
 describe('zoomTab', () => {
-  it('steps by 0.1 and clamps to 0.5..3', async () => {
+  it('steps by 5% from an on-grid value', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.1)
-    expect(store.tabs[0].zoom).toBe(1.1)
-    actions.zoomTab('a.txt', 100)
-    expect(store.tabs[0].zoom).toBe(3)
-    actions.zoomTab('a.txt', -100)
-    expect(store.tabs[0].zoom).toBe(0.5)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05) // 100 -> 105
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.1) // 105 -> 110
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05) // 110 -> 105
+  })
+
+  it('snaps an off-grid value to the next step, never value + step', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 1.17) // 117, typed by hand
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.2) // 120, not 122
+    actions.setTabZoom('a.txt', 1.17)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.15) // 115
+  })
+
+  it('treats an on-grid 110 as 115 up and 105 down', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 1.1)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.15)
+    actions.setTabZoom('a.txt', 1.1)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05)
+  })
+
+  it('clamps just below max and just above min onto the grid edges', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 2.98)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.max)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.max)
+    actions.setTabZoom('a.txt', 0.52)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.min)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.min)
   })
 
   it('ignores a path that is not open', async () => {
@@ -111,10 +146,10 @@ describe('zoomTab', () => {
 
   it('remembers a file zoom after the tab closes', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.2)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
     actions.closeTab('a.txt')
     await open('a.txt')
-    expect(store.tabs[0].zoom).toBe(1.2)
+    expect(store.tabs[0].zoom).toBe(1.05)
   })
 })
 
@@ -189,7 +224,7 @@ describe('persistSession', () => {
 describe('persistSettings', () => {
   it('writes a versioned blob with lsp, sidebar, file zooms and shortcuts', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.1)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
     actions.toggleSidebar()
     actions.setLspEnabled(false)
     actions.setShortcut('search', 'Ctrl+f')
@@ -203,7 +238,7 @@ describe('persistSettings', () => {
     expect(blob.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
     expect(blob.lspEnabled).toBe(false)
     expect(blob.sidebarOpen).toBe(false)
-    expect(blob.fileZooms).toEqual({ 'a.txt': 1.1 })
+    expect(blob.fileZooms).toEqual({ 'a.txt': 1.05 })
   })
 
   it('persists word wrap, reading font and theme changes through the settings effect', () => {
@@ -291,7 +326,7 @@ describe('renameEntry', () => {
   it('moves the entry, its tab, the active path and the zoom', async () => {
     await open('dir/a.ts', 'dir/b.ts')
     actions.activate('dir/a.ts')
-    actions.zoomTab('dir/a.ts', 0.5)
+    actions.zoomTab('dir/a.ts', FILE_ZOOM.step)
     await actions.loadDir('dir')
 
     await actions.renameEntry('dir/a.ts', 'renamed.ts')
@@ -299,7 +334,7 @@ describe('renameEntry', () => {
     expect(api.move).toHaveBeenCalledWith('dir/a.ts', 'dir/renamed.ts')
     expect(paths()).toEqual(['dir/renamed.ts', 'dir/b.ts'])
     expect(store.active).toBe('dir/renamed.ts')
-    expect(store.tabs[0].zoom).toBe(1.5)
+    expect(store.tabs[0].zoom).toBe(1.05)
     expect(store.tabs[0].doc).toBe('contents of dir/a.ts')
   })
 

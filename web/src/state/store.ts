@@ -7,8 +7,28 @@ import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/s
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+/** Zoom factors are stored as fractions; the grid is reasoned in whole percent. */
+const ZOOM_PERCENT = 100
+const zoomPercent = (zoom: number) => Math.round(zoom * ZOOM_PERCENT)
+
 const clampFileZoom = (zoom: number) =>
-  clamp(Number(zoom.toFixed(2)), FILE_ZOOM.min, FILE_ZOOM.max)
+  clamp(zoomPercent(zoom) / ZOOM_PERCENT, FILE_ZOOM.min, FILE_ZOOM.max)
+
+/** File zoom step in whole percent, derived from FILE_ZOOM so the grid has one source. */
+const FILE_ZOOM_STEP = Math.round(FILE_ZOOM.step * ZOOM_PERCENT)
+
+/**
+ * Snaps a file zoom to the step grid in one direction: the next step above (or
+ * below) the current value, so an off-grid 117% goes to 120%, never 122%.
+ */
+const stepFileZoom = (zoom: number, direction: 1 | -1): number => {
+  const percent = zoomPercent(zoom)
+  const snapped =
+    direction > 0
+      ? Math.floor(percent / FILE_ZOOM_STEP) * FILE_ZOOM_STEP + FILE_ZOOM_STEP
+      : Math.ceil(percent / FILE_ZOOM_STEP) * FILE_ZOOM_STEP - FILE_ZOOM_STEP
+  return clamp(snapped / ZOOM_PERCENT, FILE_ZOOM.min, FILE_ZOOM.max)
+}
 
 const clampAppZoom = (zoom: number) => clamp(Number(zoom.toFixed(2)), APP_ZOOM.min / 100, APP_ZOOM.max / 100)
 
@@ -596,11 +616,11 @@ export const actions = {
     if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
   },
 
-  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), clamped to FILE_ZOOM. */
+  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), snapped to the FILE_ZOOM grid. */
   zoomTab(path: string, delta: number): void {
     const tab = tabOf(path)
-    if (!tab) return
-    const zoom = clampFileZoom(tab.zoom + delta)
+    if (!tab || delta === 0) return
+    const zoom = stepFileZoom(tab.zoom, delta > 0 ? 1 : -1)
     patchTab(path, { zoom })
     setState((s) => {
       s.fileZooms[path] = zoom

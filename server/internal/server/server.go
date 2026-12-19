@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -33,6 +34,9 @@ const (
 	maxSearchResults = 1000
 	// sniffLen is the prefix http.DetectContentType inspects.
 	sniffLen = 512
+	// indexBufSize batches the quick-open index stream: flushing every
+	// entry would mean one tiny write per file on a large project.
+	indexBufSize = 32 << 10
 )
 
 // NewToken returns a random per-session token (32 bytes, URL-safe base64).
@@ -70,6 +74,7 @@ func New(root *fsops.Root, token string) (*Server, error) {
 		hub:   NewHub(),
 	}
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
+	s.mux.HandleFunc("GET /api/files", s.handleFiles)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
 	s.mux.HandleFunc("POST /api/move", s.handleMove)
@@ -192,6 +197,28 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
+}
+
+// handleFiles streams the whole project (files and directories) as
+// newline-delimited JSON for the quick-open palette. One walk, capped and
+// cancelable, instead of a request per directory.
+func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	buf := bufio.NewWriterSize(w, indexBufSize)
+	defer func() { _ = buf.Flush() }()
+	enc := json.NewEncoder(buf)
+	err := root.WalkFiles(r.Context(), fsops.MaxIndexEntries, func(e fsops.FileEntry) error {
+		return enc.Encode(e)
+	})
+	if err != nil {
+		_ = enc.Encode(map[string]string{"error": err.Error()})
+	}
 }
 
 func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {

@@ -244,6 +244,48 @@ func TestSearchEndpoint(t *testing.T) {
 	}
 }
 
+func TestFilesEndpoint(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "node_modules", "dep.js"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do(t, h, "GET", "/api/files", "", auth)
+	if w.Code != http.StatusOK {
+		t.Fatalf("files = %d", w.Code)
+	}
+	got := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(w.Body.String()), "\n") {
+		var e fsops.FileEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("bad ndjson line %q: %v", line, err)
+		}
+		got[e.Path] = e.Dir
+	}
+	for path, dir := range map[string]bool{"a.txt": false, "sub": true, "sub/b.txt": false} {
+		d, ok := got[path]
+		if !ok || d != dir {
+			t.Errorf("entry %q = (%v, %v), want dir %v", path, d, ok, dir)
+		}
+	}
+	if _, ok := got["node_modules"]; ok {
+		t.Error("ignored directory was indexed")
+	}
+}
+
 func TestRawEndpoint(t *testing.T) {
 	s, dir := newTestServer(t)
 	h := s.Handler()
@@ -614,6 +656,7 @@ func TestNoRoot(t *testing.T) {
 		body   string
 	}{
 		{"GET", "/api/tree", ""},
+		{"GET", "/api/files", ""},
 		{"GET", "/api/file?path=a.txt", ""},
 		{"PUT", "/api/file?path=a.txt", "x"},
 		{"POST", "/api/move?from=a&to=b", ""},

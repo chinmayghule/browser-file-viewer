@@ -321,6 +321,15 @@
   white-space: pre-wrap;
 }
 
+.mermaid-error-note {
+  margin-bottom: 6px;
+}
+
+.mermaid-error pre {
+  margin: 0;
+  white-space: pre;
+}
+
 /* Oversized documents render as escaped plain text. */
 .md-plain {
   margin: 0;

@@ -132,7 +132,7 @@ export function FolderPicker(props: Props) {
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="sm:max-w-lg">
+      <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Open folder</DialogTitle>
           <DialogDescription>Browse this machine for the folder to edit. Nothing is uploaded.</DialogDescription>

@@ -2,13 +2,37 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
-import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
+import { isImagePath, isRasterImagePath, isSvgPath } from '../lib/fileKinds'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, FONT_STACKS, INDENT_SIZES, SIDEBAR_WIDTH } from '../lib/constants'
+import { narrow } from '../lib/media'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
+import { readJSON, writeJSON } from '../lib/storage'
+import { readCursor, readScroll, saveSession, sessions } from './session'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+/** Zoom factors are stored as fractions; the grid is reasoned in whole percent. */
+const ZOOM_PERCENT = 100
+const zoomPercent = (zoom: number) => Math.round(zoom * ZOOM_PERCENT)
+
 const clampFileZoom = (zoom: number) =>
-  clamp(Number(zoom.toFixed(2)), FILE_ZOOM.min, FILE_ZOOM.max)
+  clamp(zoomPercent(zoom) / ZOOM_PERCENT, FILE_ZOOM.min, FILE_ZOOM.max)
+
+/** File zoom step in whole percent, derived from FILE_ZOOM so the grid has one source. */
+const FILE_ZOOM_STEP = Math.round(FILE_ZOOM.step * ZOOM_PERCENT)
+
+/**
+ * Snaps a file zoom to the step grid in one direction: the next step above (or
+ * below) the current value, so an off-grid 117% goes to 120%, never 122%.
+ */
+const stepFileZoom = (zoom: number, direction: 1 | -1): number => {
+  const percent = zoomPercent(zoom)
+  const snapped =
+    direction > 0
+      ? Math.floor(percent / FILE_ZOOM_STEP) * FILE_ZOOM_STEP + FILE_ZOOM_STEP
+      : Math.ceil(percent / FILE_ZOOM_STEP) * FILE_ZOOM_STEP - FILE_ZOOM_STEP
+  return clamp(snapped / ZOOM_PERCENT, FILE_ZOOM.min, FILE_ZOOM.max)
+}
 
 const clampAppZoom = (zoom: number) => clamp(Number(zoom.toFixed(2)), APP_ZOOM.min / 100, APP_ZOOM.max / 100)
 
@@ -21,6 +45,10 @@ export type Tab = {
   changedOnDisk: boolean
   /** Per-file zoom factor applied to the editor font. */
   zoom: number
+  /** Caret position in this tab, 1-based; restored when the tab reopens. */
+  cursor: { line: number; col: number }
+  /** Editor scroll offset in px; restored when the tab reopens. */
+  scroll: number
 }
 
 type State = {
@@ -46,6 +74,8 @@ type State = {
   cursor: { line: number; col: number }
   /** Whether the sidebar is shown (Ctrl+B). */
   sidebarOpen: boolean
+  /** Whether the sidebar drawer is shown over the editor under the md breakpoint. */
+  drawerOpen: boolean
 }
 
 export type Settings = {
@@ -56,8 +86,12 @@ export type Settings = {
   zoom: number
   /** Sidebar width in px. */
   sidebarWidth: number
-  /** UI font: Inter Variable (like the old app) or the system stack. */
-  fontFamily: 'inter' | 'system'
+  /** Editor (file) font: Cascadia Code, Inter or the system stack. */
+  fontFamily: keyof typeof FONT_STACKS
+  /** Indent with tab characters or spaces; auto follows the file content. */
+  indentStyle: 'auto' | 'tabs' | 'spaces'
+  /** Columns per indent level (also the tab width); auto follows the file. */
+  indentSize: 'auto' | (typeof INDENT_SIZES)[number]
   /** Reading-pane font for the markdown preview. */
   readingFont: 'system' | 'serif' | 'monospace'
   /** Soft-wraps long lines in the editor. */
@@ -78,7 +112,9 @@ const defaultSettings: Settings = {
   fontSize: 14,
   zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
-  fontFamily: 'inter',
+  fontFamily: 'system',
+  indentStyle: 'auto',
+  indentSize: 'auto',
   readingFont: 'system',
   wordWrap: true,
   sidebarSide: 'left',
@@ -107,6 +143,11 @@ function mergeSettings(raw?: Partial<Settings>): Settings {
     shortcuts: { ...DEFAULT_SHORTCUTS, ...raw?.shortcuts },
   }
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback)
+  if (!(merged.fontFamily in FONT_STACKS)) merged.fontFamily = defaultSettings.fontFamily
+  if (!['auto', 'tabs', 'spaces'].includes(merged.indentStyle)) merged.indentStyle = defaultSettings.indentStyle
+  if (merged.indentSize !== 'auto' && !(INDENT_SIZES as readonly number[]).includes(merged.indentSize)) {
+    merged.indentSize = defaultSettings.indentSize
+  }
   merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
   merged.zoom = clampAppZoom(finite(merged.zoom, defaultSettings.zoom))
   merged.sidebarWidth = clamp(finite(merged.sidebarWidth, defaultSettings.sidebarWidth), SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max)
@@ -141,37 +182,8 @@ const restored = readSettings()
 /** A folder in the home screen's recents list. */
 export type Recent = { path: string; name: string; at: number }
 
-/** What survives a reload for one root: no file contents, only what to reopen. */
-export type Session = {
-  root: string
-  tabs: { path: string; mode: Tab['mode'] }[]
-  active: string | null
-  expanded: string[]
-}
-
 const RECENTS_KEY = 'bfv-recents'
 const MAX_RECENTS = 10
-/** Per-root sessions; the old single blob was 'bfv-session'. */
-const SESSIONS_KEY = 'bfv-sessions'
-const LEGACY_SESSION_KEY = 'bfv-session'
-const MAX_SESSIONS = 10
-
-function readJSON<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch {
-    return null
-  }
-}
-
-function writeJSON(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // storage full or unavailable: losing this is fine
-  }
-}
 
 /** Recents from storage, most recent first, malformed entries dropped. */
 function readRecents(): Recent[] {
@@ -183,45 +195,6 @@ function readRecents(): Recent[] {
         !!r && typeof r.path === 'string' && r.path !== '' && typeof r.name === 'string' && Number.isFinite(r.at),
     )
     .slice(0, MAX_RECENTS)
-}
-
-/**
- * Every root's session, keyed by root path. The legacy single blob is folded
- * in under its root so an upgrade keeps the last project's tabs.
- */
-function readSessions(): Record<string, Session> {
-  const map = readJSON<Record<string, Session>>(SESSIONS_KEY)
-  if (map && typeof map === 'object' && !Array.isArray(map)) {
-    const clean: Record<string, Session> = {}
-    for (const [root, session] of Object.entries(map)) {
-      if (session && typeof session === 'object' && Array.isArray(session.tabs) && Array.isArray(session.expanded)) {
-        clean[root] = { ...session, root }
-      }
-    }
-    if (Object.keys(clean).length) return clean
-  }
-  const legacy = readJSON<Session>(LEGACY_SESSION_KEY)
-  if (legacy && typeof legacy.root === 'string' && legacy.root && Array.isArray(legacy.tabs)) {
-    return { [legacy.root]: { ...legacy, expanded: legacy.expanded ?? [] } }
-  }
-  return {}
-}
-
-// Kept in memory so a root switch never loses another root's session.
-const sessions = readSessions()
-
-function writeSessions(): void {
-  writeJSON(SESSIONS_KEY, Object.fromEntries(Object.entries(sessions).slice(-MAX_SESSIONS)))
-}
-
-/** Stores one root's session, newest last so the oldest root is dropped first. */
-function saveSession(session: Session): void {
-  delete sessions[session.root]
-  sessions[session.root] = session
-  for (const root of Object.keys(sessions).slice(0, Math.max(0, Object.keys(sessions).length - MAX_SESSIONS))) {
-    delete sessions[root]
-  }
-  writeSessions()
 }
 
 const api = new Api(takeToken())
@@ -245,6 +218,7 @@ const [state, setState] = createStore<State>({
   settings: restored.settings,
   cursor: { line: 1, col: 1 },
   sidebarOpen: restored.sidebarOpen,
+  drawerOpen: false,
 })
 
 /** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
@@ -282,6 +256,23 @@ const tabOf = (path: string) => state.tabs.find((t) => t.path === path)
 
 /** Markdown files open rendered by default. */
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path)
+
+/** Raster images have no text view, so they never leave the preview. */
+export const isRasterImage = (path: string) => isRasterImagePath(path)
+
+/** Files with a preview and a meaningful code view (the raw toggle). */
+export const hasCodeView = (path: string) => isMarkdown(path) || isSvgPath(path)
+
+export type PreviewKind = 'markdown' | 'image'
+
+/** Which preview a path renders, or null when it opens in the editor. */
+export function previewKind(path: string): PreviewKind | null {
+  if (isMarkdown(path)) return 'markdown'
+  if (isImagePath(path)) return 'image'
+  return null
+}
+
+const defaultMode = (path: string): Tab['mode'] => (previewKind(path) ? 'preview' : 'edit')
 
 // Solid 2 stores update as drafts: mutate inside the callback, return nothing.
 const update = (patch: Partial<State>) =>
@@ -342,6 +333,24 @@ function applyMove(from: string, to: string): void {
   })
 }
 
+/** Debounce for session writes: a burst of tab or tree changes becomes one write. */
+const SESSION_PERSIST_DELAY_MS = 150
+
+let sessionPersistTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Queues a session snapshot after the current burst of changes. The timer
+ * callback runs after Solid applies the batch, so it sees the final state;
+ * `persistSession` itself skips while a root switch is applying.
+ */
+function scheduleSessionPersist(): void {
+  if (sessionPersistTimer !== undefined) clearTimeout(sessionPersistTimer)
+  sessionPersistTimer = setTimeout(() => {
+    sessionPersistTimer = undefined
+    actions.persistSession()
+  }, SESSION_PERSIST_DELAY_MS)
+}
+
 export const actions = {
   async loadInfo(): Promise<void> {
     try {
@@ -364,7 +373,9 @@ export const actions = {
 
   /** Shows or hides the home screen over an open project. */
   toggleHome(open?: boolean): void {
-    update({ homeOpen: open ?? !state.homeOpen })
+    const next = open ?? !state.homeOpen
+    update({ homeOpen: next })
+    if (next) actions.closeDrawer()
   },
 
   /** Opens a folder as the project root, then restores that root's session. */
@@ -436,7 +447,7 @@ export const actions = {
     if (!state.rootPath || applyingRoot) return
     saveSession({
       root: state.rootPath,
-      tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode })),
+      tabs: state.tabs.map((t) => ({ path: t.path, mode: t.mode, cursor: t.cursor, scroll: t.scroll })),
       active: state.active,
       expanded: Object.keys(state.expanded).filter((p) => state.expanded[p]),
     })
@@ -459,15 +470,25 @@ export const actions = {
     // Store updates apply in batches, so don't trust state.tabs right after a
     // push: track what is (or will be) open locally.
     const known = new Set(state.tabs.map((t) => t.path))
-    for (const { path, mode } of session.tabs) {
+    for (const { path, mode, cursor, scroll } of session.tabs) {
       if (!current()) return
       if (known.has(path)) continue
       try {
-        const doc = await api.read(path)
+        const raster = isRasterImagePath(path)
+        const doc = raster ? '' : await api.read(path)
         if (!current()) return
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
+          s.tabs.push({
+            path,
+            doc,
+            saved: doc,
+            mode: raster ? 'preview' : mode,
+            changedOnDisk: false,
+            zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM,
+            cursor: readCursor(cursor),
+            scroll: readScroll(scroll),
+          })
         })
       } catch {
         // deleted since the last session
@@ -515,6 +536,7 @@ export const actions = {
     setState((s) => {
       s.expanded[path] = open
     })
+    scheduleSessionPersist()
     if (open) await actions.loadDir(path)
   },
 
@@ -530,6 +552,7 @@ export const actions = {
     try {
       await api.move(from, to)
       applyMove(from, to)
+      scheduleSessionPersist()
       update({ status: `moved ${from} → ${to}` })
       return true
     } catch (err) {
@@ -539,22 +562,40 @@ export const actions = {
   },
 
   async openFile(path: string): Promise<void> {
+    actions.closeDrawer()
     if (tabOf(path)) {
       update({ active: path })
+      scheduleSessionPersist()
       return
     }
-    try {
-      const doc = await api.read(path)
-      setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
-        s.active = path
-      })
-    } catch (err) {
-      update({ status: `open ${path} failed: ${(err as Error).message}` })
+    // Raster images are not text: the preview streams them from /api/raw.
+    let doc = ''
+    if (!isRasterImagePath(path)) {
+      try {
+        doc = await api.read(path)
+      } catch (err) {
+        update({ status: `open ${path} failed: ${(err as Error).message}` })
+        return
+      }
     }
+    setState((s) => {
+      s.tabs.push({
+        path,
+        doc,
+        saved: doc,
+        mode: defaultMode(path),
+        changedOnDisk: false,
+        zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM,
+        cursor: { line: 1, col: 1 },
+        scroll: 0,
+      })
+      s.active = path
+    })
+    scheduleSessionPersist()
   },
 
   closeTab(path: string): void {
+    if (!tabOf(path)) return
     setState((s) => {
       const index = s.tabs.findIndex((t) => t.path === path)
       if (index < 0) return
@@ -564,10 +605,12 @@ export const actions = {
         s.active = next?.path ?? null
       }
     })
+    scheduleSessionPersist()
   },
 
   activate(path: string): void {
     update({ active: path })
+    scheduleSessionPersist()
   },
 
   /** Moves tab `from` before tab `to` (drag and drop on the tab strip). */
@@ -580,6 +623,7 @@ export const actions = {
       const target = s.tabs.findIndex((t) => t.path === to)
       s.tabs.splice(target < 0 ? s.tabs.length : target, 0, tab)
     })
+    scheduleSessionPersist()
   },
 
   setDoc(path: string, doc: string): void {
@@ -590,23 +634,44 @@ export const actions = {
     setState((s) => {
       s.cursor.line = line
       s.cursor.col = col
+      const tab = s.tabs.find((t) => t.path === s.active)
+      if (tab) tab.cursor = { line, col }
     })
   },
 
+  /** Remembers the editor scroll offset of one tab for the session. */
+  setScroll(path: string, scroll: number): void {
+    setState((s) => {
+      const tab = s.tabs.find((t) => t.path === path)
+      if (tab) tab.scroll = Math.max(0, Math.round(scroll))
+    })
+  },
+
+  /** Ctrl+B and the strip button: a drawer under md, the docked sidebar above it. */
   toggleSidebar(): void {
+    if (narrow()) {
+      update({ drawerOpen: !state.drawerOpen })
+      return
+    }
     update({ sidebarOpen: !state.sidebarOpen })
+  },
+
+  closeDrawer(): void {
+    if (state.drawerOpen) update({ drawerOpen: false })
   },
 
   toggleMode(path: string): void {
     const tab = tabOf(path)
-    if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
+    if (!tab) return
+    patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
+    scheduleSessionPersist()
   },
 
-  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), clamped to FILE_ZOOM. */
+  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), snapped to the FILE_ZOOM grid. */
   zoomTab(path: string, delta: number): void {
     const tab = tabOf(path)
-    if (!tab) return
-    const zoom = clampFileZoom(tab.zoom + delta)
+    if (!tab || delta === 0) return
+    const zoom = stepFileZoom(tab.zoom, delta > 0 ? 1 : -1)
     patchTab(path, { zoom })
     setState((s) => {
       s.fileZooms[path] = zoom
@@ -785,6 +850,7 @@ async function applyRoot(root: string): Promise<void> {
     s.cursor.col = 1
     s.rootPath = root
     s.homeOpen = false
+    s.drawerOpen = false
   })
   recordRecent(root)
   try {

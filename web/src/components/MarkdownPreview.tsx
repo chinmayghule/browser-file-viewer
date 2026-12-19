@@ -1,12 +1,12 @@
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js'
 import { marked } from 'marked'
 import DOMPurify, { type Config } from 'dompurify'
+import { mermaidSource, renderMermaid } from '../lib/mermaid'
 
 /** Above this size markdown renders as escaped plain text instead. */
 const MAX_MARKDOWN_SIZE = 1024 * 1024
 /** Above this size inline SVG falls back to a code block. */
 const MAX_SVG_SIZE = 256 * 1024
-const MERMAID_LANGUAGE = 'mermaid'
 const COPY_RESET_MS = 1500
 const DIAGRAM_ZOOM = { min: 0.2, max: 8, sensitivity: 0.0015 }
 
@@ -14,70 +14,6 @@ const DIAGRAM_ZOOM = { min: 0.2, max: 8, sensitivity: 0.0015 }
 const SVG_SANITIZE: Config = {
   USE_PROFILES: { svg: true, svgFilters: true },
   FORBID_TAGS: ['script', 'foreignobject', 'style'],
-}
-
-/** Mermaid's own SVG keeps its <style>, but never a script. */
-const MERMAID_SANITIZE: Config = {
-  USE_PROFILES: { svg: true, svgFilters: true, html: true },
-  FORBID_TAGS: ['script'],
-}
-
-const isDark = () => document.documentElement.classList.contains('dark')
-
-let mermaidPromise: Promise<typeof import('mermaid').default> | undefined
-let renderSeq = 0
-let mermaidGeneration = 0
-
-function loadMermaid() {
-  mermaidPromise ??= import('mermaid').then((m) => m.default)
-  return mermaidPromise
-}
-
-/**
- * Render every mermaid fence into a holder, and re-render existing holders
- * (their source is kept on the element) so a theme change recolors them.
- * The generated SVG is sanitized before injection.
- */
-async function renderMermaid(pane: HTMLElement) {
-  const blocks = [...pane.querySelectorAll('code.language-mermaid')]
-  const holders = [...pane.querySelectorAll<HTMLElement>('.mermaid-holder')]
-  if (!blocks.length && !holders.length) return
-  const generation = ++mermaidGeneration
-  const mermaid = await loadMermaid()
-  if (generation !== mermaidGeneration) return
-  // Read at render time: initialize again to follow the live theme.
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: isDark() ? 'dark' : 'default' })
-
-  const targets: { holder: HTMLElement; source: string }[] = []
-  for (const holder of holders) {
-    if (holder.dataset.source) targets.push({ holder, source: holder.dataset.source })
-  }
-  for (const block of blocks) {
-    const pre = block.closest('pre')
-    if (!pre) continue
-    const holder = document.createElement('div')
-    holder.className = 'mermaid-holder'
-    holder.dataset.source = block.textContent ?? ''
-    pre.replaceWith(holder)
-    targets.push({ holder, source: holder.dataset.source })
-  }
-
-  for (const { holder, source } of targets) {
-    const id = `mermaid-${++renderSeq}`
-    try {
-      const { svg } = await mermaid.render(id, source)
-      if (generation !== mermaidGeneration) return
-      holder.innerHTML = DOMPurify.sanitize(svg, MERMAID_SANITIZE)
-      holder.classList.remove('mermaid-error')
-    } catch (err) {
-      if (generation !== mermaidGeneration) return
-      holder.textContent = `mermaid error: ${(err as Error).message}`
-      holder.classList.add('mermaid-error')
-    } finally {
-      // Mermaid leaves its scratch element behind when parsing fails.
-      document.getElementById(`d${id}`)?.remove()
-    }
-  }
 }
 
 const copyTimers = new WeakMap<HTMLElement, number>()
@@ -133,7 +69,7 @@ function decorate(pane: HTMLElement) {
 
   for (const pre of pane.querySelectorAll('pre')) {
     if (pre.closest('.code-block')) continue
-    if (pre.querySelector(`code.language-${MERMAID_LANGUAGE}`)) continue // becomes a diagram
+    if ([...pre.querySelectorAll('code')].some((code) => mermaidSource(code) !== null)) continue // becomes a diagram
     const wrapper = document.createElement('div')
     wrapper.className = 'code-block'
     pre.replaceWith(wrapper)

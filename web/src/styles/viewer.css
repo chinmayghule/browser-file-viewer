@@ -1,0 +1,31 @@
+/* Standalone image preview (SVG and raster): centered, scrollable, and on a
+   checkerboard so transparency reads in either theme. */
+
+.image-preview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: auto;
+  padding: 24px;
+  background-color: var(--background);
+  background-image:
+    linear-gradient(45deg, color-mix(in oklab, var(--accent) 55%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in oklab, var(--accent) 55%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in oklab, var(--accent) 55%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in oklab, var(--accent) 55%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.image-preview img {
+  display: block;
+  margin: auto;
+  object-fit: contain;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
+}
+
+.image-error {
+  margin: auto;
+  color: var(--danger);
+  font: 13px/1.5 var(--mono);
+}

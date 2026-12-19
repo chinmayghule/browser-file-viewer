@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { fileIconKindForPath, isBinaryPath, isMarkdownPath, languageForPath } from './fileKinds'
+import {
+  fileIconKindForPath,
+  isBinaryPath,
+  isImagePath,
+  isMarkdownPath,
+  isRasterImagePath,
+  isSvgPath,
+  languageForPath,
+} from './fileKinds'
 
 describe('languageForPath', () => {
   it('maps extensions and special filenames', () => {
@@ -20,6 +28,20 @@ describe('path categories', () => {
     expect(isBinaryPath('logo.png')).toBe(true)
     expect(isBinaryPath('app.ts')).toBe(false)
     expect(isBinaryPath('.gitignore')).toBe(false)
+  })
+
+  it('detects image paths and splits the text (SVG) from the raster ones', () => {
+    for (const path of ['icon.svg', 'a/b/photo.png', 'x.JPG', 'x.jpeg', 'x.gif', 'x.webp', 'x.avif', 'x.ico']) {
+      expect(isImagePath(path)).toBe(true)
+    }
+    expect(isImagePath('README.md')).toBe(false)
+    expect(isImagePath('main.go')).toBe(false)
+    expect(isImagePath('svg')).toBe(false)
+    expect(isSvgPath('icon.svg')).toBe(true)
+    expect(isSvgPath('icon.png')).toBe(false)
+    expect(isRasterImagePath('icon.png')).toBe(true)
+    expect(isRasterImagePath('icon.svg')).toBe(false)
+    expect(isRasterImagePath('main.go')).toBe(false)
   })
 
   it('picks the icon kind', () => {

@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, Show } from 'solid-js'
 import { actions, isDirty, store } from '../state/store'
 import { motionEnabled } from '../lib/motion'
+import { narrow } from '../lib/media'
 import { FileIcon } from './FileIcon'
 
 const TAB_SCROLL_STEP = 200
@@ -145,7 +146,7 @@ export function Tabs() {
           type="button"
           class={ICON_BUTTON}
           aria-label="Toggle sidebar"
-          aria-pressed={store.sidebarOpen ? 'true' : 'false'}
+          aria-pressed={(narrow() ? store.drawerOpen : store.sidebarOpen) ? 'true' : 'false'}
           title={`Toggle sidebar (${store.settings.shortcuts.sidebar})`}
           onClick={() => actions.toggleSidebar()}
         >

@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { actions, isDirty, isMarkdown, type Tab } from '../state/store'
+import { actions, hasCodeView, isDirty, isMarkdown, isRasterImage, type Tab } from '../state/store'
 import { FILE_ZOOM } from '../lib/constants'
 import { ZoomControl } from './ZoomControl'
 
@@ -26,17 +26,23 @@ export function ViewerHeader(props: { tab: Tab }) {
         onZoomOut={() => actions.zoomTab(props.tab.path, -FILE_ZOOM.step)}
         onZoomChange={(zoom) => actions.setTabZoom(props.tab.path, zoom)}
       />
-      <button
-        type="button"
-        class="flex size-6 cursor-pointer items-center justify-center rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-        aria-label="Reload file from disk"
-        title="Reload file from disk"
-        onClick={reload}
-      >
-        &#x27F3;
-      </button>
-      <Show when={isMarkdown(props.tab.path)}>
-        <div class="flex rounded-md border border-border" role="group" aria-label="Markdown view">
+      <Show when={!isRasterImage(props.tab.path)}>
+        <button
+          type="button"
+          class="flex size-6 cursor-pointer items-center justify-center rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="Reload file from disk"
+          title="Reload file from disk"
+          onClick={reload}
+        >
+          &#x27F3;
+        </button>
+      </Show>
+      <Show when={hasCodeView(props.tab.path)}>
+        <div
+          class="flex rounded-md border border-border"
+          role="group"
+          aria-label={isMarkdown(props.tab.path) ? 'Markdown view' : 'Image view'}
+        >
           <button
             type="button"
             class={`${MODE_BUTTON} rounded-l-[5px] ${preview() ? 'bg-accent text-foreground' : ''}`}

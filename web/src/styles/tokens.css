@@ -12,7 +12,11 @@
   --motion-duration: 150ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* Short alias used by the custom chrome styles. */
+  /* Narrow windows: the sidebar becomes a drawer over the editor. */
+  --drawer-width: min(var(--sidebar-width), 85vw);
+  --drawer-scrim: rgb(0 0 0 / 40%);
+
+  /* Short aliases used by the custom chrome styles. */
   --panel: var(--sidebar);
 
   /* Contrast pass over the generated palette (solid-ui.css stays untouched).

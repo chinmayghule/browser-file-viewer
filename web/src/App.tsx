@@ -1,15 +1,17 @@
 import { createEffect, createSignal, Show } from 'solid-js'
-import { actions, isMarkdown, store } from './state/store'
+import { actions, previewKind, store } from './state/store'
 import { Tabs } from './components/Tabs'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
+import { ImagePreview } from './components/ImagePreview'
 import { ViewerHeader } from './components/ViewerHeader'
 import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
 import { Home } from './components/Home'
-import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, SIDEBAR_WIDTH } from './lib/constants'
+import { narrow } from './lib/media'
 import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
 
 /** True while focus is in a field or the editor: app zoom must not fire there. */
@@ -37,6 +39,10 @@ export default function App() {
           if (!matchesShortcut(e, shortcuts[action])) return false
           e.preventDefault()
           return true
+        }
+        if (e.key === 'Escape' && store.drawerOpen) {
+          actions.closeDrawer()
+          return
         }
         if (hit('fileZoomIn')) {
           if (store.active) actions.zoomTab(store.active, FILE_ZOOM.step)
@@ -78,12 +84,26 @@ export default function App() {
         if (hit('appZoomReset')) actions.resetAppZoom()
       }
       window.addEventListener('keydown', onKey)
+      // Cursor and scroll changes do not retrigger the session effect: flush
+      // them once when the page goes away, so a reload reopens at the caret.
+      const onPageHide = () => actions.persistSession()
+      window.addEventListener('pagehide', onPageHide)
       const stop = actions.watch()
       return () => {
         media.removeEventListener('change', onScheme)
         window.removeEventListener('keydown', onKey)
+        window.removeEventListener('pagehide', onPageHide)
         stop()
       }
+    },
+  )
+
+  // A drawer left open when the window grows is redundant: the docked sidebar
+  // takes over at md, so drop it as soon as the viewport is wide again.
+  createEffect(
+    () => narrow(),
+    (isNarrow) => {
+      if (!isNarrow) actions.closeDrawer()
     },
   )
 
@@ -110,7 +130,6 @@ export default function App() {
         store.settings.fontSize,
         store.settings.zoom,
         store.settings.sidebarWidth,
-        store.settings.fontFamily,
         store.settings.wordWrap,
         store.settings.sidebarSide,
         store.settings.motion,
@@ -125,7 +144,6 @@ export default function App() {
       root.dataset.motion = settings.motion
       root.style.setProperty('--editor-font', `${settings.fontSize}px`)
       root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
-      document.body.style.fontFamily = FONT_STACKS[settings.fontFamily]
       const app = document.getElementById('root')
       if (app) app.style.zoom = String(settings.zoom)
       actions.persistSettings()
@@ -134,9 +152,11 @@ export default function App() {
 
   const activeTab = () => store.tabs.find((t) => t.path === store.active)
   const sidebarRight = () => store.settings.sidebarSide === 'right'
+  // Under md the shell is a single column and the sidebar becomes a drawer;
+  // from md up the two-column grid follows the sidebar side and open state.
   const columns = () => {
-    if (sidebarRight()) return store.sidebarOpen ? 'grid-cols-[1fr_var(--sidebar-width)]' : 'grid-cols-[1fr_0px]'
-    return store.sidebarOpen ? 'grid-cols-[var(--sidebar-width)_1fr]' : 'grid-cols-[0px_1fr]'
+    if (sidebarRight()) return store.sidebarOpen ? 'md:grid-cols-[1fr_var(--sidebar-width)]' : 'md:grid-cols-[1fr_0px]'
+    return store.sidebarOpen ? 'md:grid-cols-[var(--sidebar-width)_1fr]' : 'md:grid-cols-[0px_1fr]'
   }
 
   /** Drag the sidebar edge to resize it; the width persists in settings. */
@@ -166,15 +186,26 @@ export default function App() {
         <Show keyed when={store.rootPath} fallback={<Home />}>
           {(_root) => (
             <div
-              class={`app-shell grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()} ${
+              class={`app-shell grid h-full grid-cols-1 grid-rows-[1fr_auto] bg-background text-foreground ${columns()} ${
                 resizing() ? 'resizing' : ''
               }`}
             >
-              {/* Never `hidden`: the grid track animates to 0 and the pane clips
-                  its fixed-width content, so opening and closing are smooth. */}
+              <Show when={store.drawerOpen}>
+                <div
+                  class="fixed inset-0 z-30 bg-[var(--drawer-scrim)] md:hidden"
+                  onClick={() => actions.closeDrawer()}
+                  aria-hidden="true"
+                />
+              </Show>
+              {/* Never `hidden` on desktop: the grid track animates to 0 and the pane
+                  clips its fixed-width content, so opening and closing are smooth. */}
               <aside
-                class={`sidebar-pane relative row-span-2 flex min-h-0 min-w-0 flex-col border-border bg-sidebar ${
-                  sidebarRight() ? 'col-start-2 border-l' : 'col-start-1 border-r'
+                class={`sidebar-pane relative flex min-h-0 min-w-0 flex-col border-border bg-sidebar max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:w-[var(--drawer-width)] max-md:shadow-xl md:row-span-2 ${
+                  store.drawerOpen ? 'max-md:flex' : 'max-md:hidden'
+                } ${store.sidebarOpen ? 'md:flex' : 'md:hidden'} ${
+                  sidebarRight()
+                    ? 'border-l max-md:right-0 md:col-start-2'
+                    : 'border-r max-md:left-0 md:col-start-1'
                 }`}
                 data-closed={store.sidebarOpen ? undefined : true}
                 inert={!store.sidebarOpen}
@@ -183,14 +214,18 @@ export default function App() {
                   <Sidebar />
                 </div>
                 <div
-                  class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
-                    sidebarRight() ? 'left-0' : 'right-0'
+                  class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 max-md:hidden ${
+                    sidebarRight() ? '-left-1' : '-right-1'
                   }`}
                   onPointerDown={startResize}
                   aria-hidden="true"
                 />
               </aside>
-              <div class={`row-start-1 flex min-h-0 min-w-0 flex-col ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
+              <div
+                class={`row-start-1 flex min-h-0 min-w-0 flex-col max-md:col-start-1 ${
+                  sidebarRight() ? 'md:col-start-1' : 'md:col-start-2'
+                }`}
+              >
                 <Show
                   when={store.homeOpen}
                   fallback={
@@ -219,24 +254,33 @@ export default function App() {
                       <Show when={activeTab()}>{(tab) => <ViewerHeader tab={tab()} />}</Show>
                       <section class="flex min-h-0 flex-1">
                         <Show when={activeTab()} fallback={<EmptyState />}>
-                          {(tab) => (
-                            <Show
-                              when={tab().mode === 'preview' && isMarkdown(tab().path)}
-                              fallback={
-                                <Editor
-                                  path={tab().path}
-                                  doc={tab().doc}
-                                  openTabs={store.tabs.map((t) => t.path)}
-                                  zoom={tab().zoom}
-                                  onChange={actions.setDoc}
-                                  onSave={(p) => void actions.save(p)}
-                                  onCursor={(line, col) => actions.setCursor(line, col)}
-                                />
-                              }
-                            >
-                              <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
-                            </Show>
-                          )}
+                          {(tab) => {
+                            const kind = () => (tab().mode === 'preview' ? previewKind(tab().path) : null)
+                            return (
+                              <Show
+                                when={kind()}
+                                fallback={
+                                  <Editor
+                                    path={tab().path}
+                                    doc={tab().doc}
+                                    openTabs={store.tabs.map((t) => t.path)}
+                                    zoom={tab().zoom}
+                                    onChange={actions.setDoc}
+                                    onSave={(p) => void actions.save(p)}
+                                    onCursor={(line, col) => actions.setCursor(line, col)}
+                                    onScroll={(p, scroll) => actions.setScroll(p, scroll)}
+                                  />
+                                }
+                              >
+                                <Show
+                                  when={kind() === 'markdown'}
+                                  fallback={<ImagePreview path={tab().path} zoom={tab().zoom} />}
+                                >
+                                  <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
+                                </Show>
+                              </Show>
+                            )
+                          }}
                         </Show>
                       </section>
                     </>
@@ -245,7 +289,7 @@ export default function App() {
                   <Home />
                 </Show>
               </div>
-              <div class={`row-start-2 ${sidebarRight() ? 'col-start-1' : 'col-start-2'}`}>
+              <div class={`row-start-2 max-md:col-start-1 ${sidebarRight() ? 'md:col-start-1' : 'md:col-start-2'}`}>
                 <StatusBar />
               </div>
             </div>

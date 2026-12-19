@@ -8,6 +8,10 @@
   --sidebar-width: 260px;
   --tab-max-width: 200px;
 
+  /* Narrow windows: the sidebar becomes a drawer over the editor. */
+  --drawer-width: min(var(--sidebar-width), 85vw);
+  --drawer-scrim: rgb(0 0 0 / 40%);
+
   /* Short aliases used by the custom chrome styles. */
   --panel: var(--sidebar);
   --muted: var(--muted-foreground);

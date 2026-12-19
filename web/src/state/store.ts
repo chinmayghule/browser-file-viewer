@@ -3,6 +3,7 @@
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
+import { narrow } from '../lib/media'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -46,6 +47,8 @@ type State = {
   cursor: { line: number; col: number }
   /** Whether the sidebar is shown (Ctrl+B). */
   sidebarOpen: boolean
+  /** Whether the sidebar drawer is shown over the editor under the md breakpoint. */
+  drawerOpen: boolean
 }
 
 export type Settings = {
@@ -239,6 +242,7 @@ const [state, setState] = createStore<State>({
   settings: restored.settings,
   cursor: { line: 1, col: 1 },
   sidebarOpen: restored.sidebarOpen,
+  drawerOpen: false,
 })
 
 /** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
@@ -358,7 +362,9 @@ export const actions = {
 
   /** Shows or hides the home screen over an open project. */
   toggleHome(open?: boolean): void {
-    update({ homeOpen: open ?? !state.homeOpen })
+    const next = open ?? !state.homeOpen
+    update({ homeOpen: next })
+    if (next) actions.closeDrawer()
   },
 
   /** Opens a folder as the project root, then restores that root's session. */
@@ -533,6 +539,7 @@ export const actions = {
   },
 
   async openFile(path: string): Promise<void> {
+    actions.closeDrawer()
     if (tabOf(path)) {
       update({ active: path })
       return
@@ -587,8 +594,17 @@ export const actions = {
     })
   },
 
+  /** Ctrl+B and the strip button: a drawer under md, the docked sidebar above it. */
   toggleSidebar(): void {
+    if (narrow()) {
+      update({ drawerOpen: !state.drawerOpen })
+      return
+    }
     update({ sidebarOpen: !state.sidebarOpen })
+  },
+
+  closeDrawer(): void {
+    if (state.drawerOpen) update({ drawerOpen: false })
   },
 
   toggleMode(path: string): void {
@@ -779,6 +795,7 @@ async function applyRoot(root: string): Promise<void> {
     s.cursor.col = 1
     s.rootPath = root
     s.homeOpen = false
+    s.drawerOpen = false
   })
   recordRecent(root)
   try {

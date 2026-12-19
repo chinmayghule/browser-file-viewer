@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js'
 import { actions, isDirty, store } from '../state/store'
+import { FileIcon } from './FileIcon'
 
 export function Tabs() {
   return (
@@ -25,6 +26,7 @@ export function Tabs() {
               if (e.button === 1) actions.closeTab(tab.path)
             }}
           >
+            <FileIcon path={tab.path} class="size-3.5" />
             <span class="truncate">{tab.path.split('/').pop()}</span>
             <Show when={tab.changedOnDisk}>
               <span class="text-[var(--warning-fg)]" aria-label="changed on disk" title="changed on disk">

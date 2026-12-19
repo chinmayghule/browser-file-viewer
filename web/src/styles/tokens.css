@@ -16,6 +16,13 @@
   --highlight: #2563eb;
   --dir: #d97706;
 
+  /* File-icon tones (light), carried over from the old app. */
+  --icon-file: #64748b;
+  --icon-markdown: #7c3aed;
+  --icon-code: #2563eb;
+  --icon-data: #0d9488;
+  --icon-media: #e11d48;
+
   /* Feedback colors (banners, copy buttons, mermaid errors). */
   --warning-bg: #3a3000;
   --warning-bg-hover: #4a3d00;
@@ -35,4 +42,11 @@
 .dark {
   --highlight: #93c5fd;
   --dir: #fbbf24;
+
+  /* File-icon tones (dark). */
+  --icon-file: #94a3b8;
+  --icon-markdown: #c4b5fd;
+  --icon-code: #93c5fd;
+  --icon-data: #5eead4;
+  --icon-media: #fb7185;
 }

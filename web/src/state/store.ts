@@ -133,6 +133,53 @@ const patchTab = (path: string, patch: Partial<Tab>) =>
     if (tab) Object.assign(tab, patch)
   })
 
+/** Maps a path and everything under it through one move: `a` → `b` maps `a/x` → `b/x`. */
+const remapPath = (path: string, from: string, to: string) =>
+  path === from || path.startsWith(`${from}/`) ? to + path.slice(from.length) : path
+
+/** Same order as the server's listings: directories first, then by lowercased name. */
+const byName = (a: Entry, b: Entry) => {
+  if (a.dir !== b.dir) return a.dir ? -1 : 1
+  const an = a.name.toLowerCase()
+  const bn = b.name.toLowerCase()
+  return an < bn ? -1 : an > bn ? 1 : 0
+}
+
+/**
+ * Applies a completed move: loaded listings of a moved directory follow it,
+ * the entry changes parent, expanded dirs follow, and every open tab keeps its
+ * document, mode and zoom under the new path.
+ */
+function applyMove(from: string, to: string): void {
+  setState((s) => {
+    const oldParent = parentOf(from)
+    const newParent = parentOf(to)
+    const moved = s.entries[oldParent]?.find((e) => e.path === from)
+
+    for (const dir of Object.keys(s.entries)) {
+      if (dir === from || dir.startsWith(`${from}/`)) {
+        s.entries[remapPath(dir, from, to)] = s.entries[dir].map((e) => ({ ...e, path: remapPath(e.path, from, to) }))
+        delete s.entries[dir]
+      }
+    }
+    if (s.entries[oldParent]) s.entries[oldParent] = s.entries[oldParent].filter((e) => e.path !== from)
+    if (moved && s.entries[newParent]) {
+      const name = to.split('/').pop() ?? to
+      s.entries[newParent] = [...s.entries[newParent].filter((e) => e.path !== to), { ...moved, name, path: to }].sort(byName)
+    }
+
+    for (const dir of Object.keys(s.expanded)) {
+      const mapped = remapPath(dir, from, to)
+      if (mapped === dir) continue
+      s.expanded[mapped] = s.expanded[dir]
+      delete s.expanded[dir]
+    }
+
+    for (const tab of s.tabs) tab.path = remapPath(tab.path, from, to)
+    if (s.active) s.active = remapPath(s.active, from, to)
+  })
+}
+
 export const actions = {
   async loadInfo(): Promise<void> {
     try {
@@ -235,6 +282,24 @@ export const actions = {
       s.expanded[path] = open
     })
     if (open) await actions.loadDir(path)
+  },
+
+  /** Renames one entry in place; `name` is the new base name. */
+  renameEntry(path: string, name: string): Promise<void> {
+    const parent = parentOf(path)
+    return actions.moveEntry(path, parent ? `${parent}/${name}` : name)
+  },
+
+  /** Moves or renames one entry to the full destination path. */
+  async moveEntry(from: string, to: string): Promise<void> {
+    if (!from || !to || from === to) return
+    try {
+      await api.move(from, to)
+      applyMove(from, to)
+      update({ status: `moved ${from} → ${to}` })
+    } catch (err) {
+      update({ status: `move ${from} failed: ${(err as Error).message}` })
+    }
   },
 
   async openFile(path: string): Promise<void> {

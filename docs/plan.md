@@ -117,3 +117,6 @@ new one reaches parity, then delete it.
 - 2026-12-19 NFR6 pass: magic colors, sizes and limits moved to tokens and named
   constants across web and server; web declares every dependency it uses; LSP idle
   shutdown verified live.
+- 2026-12-19 NFR7 large-project check: a 35k-file project browses smoothly after
+  restoring the full-height chain; DOM rows stay at 42 and the worst interaction
+  measured 309 ms at 30,000 entries.

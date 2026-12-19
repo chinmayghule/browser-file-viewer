@@ -82,7 +82,9 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       constants. (Audited web/src and server/: chrome colors moved to tokens.css,
       zoom/sidebar/file limits to lib/constants.ts, Go limits named; the duplicated
       shadcn palette was removed.)
-- [ ] NFR7 Large projects: a 35k-file project browses without freezing.
+- [x] NFR7 Large projects: a 35k-file project browses without freezing. (35,007
+      files: root listing 295ms, a 5,000-file directory expands in 82ms with 42 DOM
+      rows, worst interaction 309ms at 30,000 entries, server ~13MB RSS.)
 
 ## Data model and persistence
 

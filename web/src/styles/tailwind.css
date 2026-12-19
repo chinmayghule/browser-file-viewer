@@ -49,6 +49,13 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* The app shell is h-full; without this chain it grows with content and
+     the virtualized tree loses its viewport. */
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
   body {
     @apply bg-background text-foreground;
     font-size: 13px;

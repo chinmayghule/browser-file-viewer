@@ -18,6 +18,8 @@ test.beforeAll(async () => {
   project = fs.mkdtempSync(path.join(os.tmpdir(), 'bfv-e2e-project-'))
   fs.writeFileSync(path.join(project, 'hello.ts'), 'export const hello = "world"\n')
   fs.writeFileSync(path.join(project, 'README.md'), '# Smoke\n\nSome *markdown*.\n')
+  fs.mkdirSync(path.join(project, 'big'))
+  for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
   bfv = spawn(bin, ['-open=false', project], { stdio: ['ignore', 'pipe', 'pipe'] })
   url = await new Promise<string>((resolve, reject) => {
@@ -54,6 +56,14 @@ test('edits and saves with Ctrl+S', async ({ page }) => {
   await expect
     .poll(() => fs.readFileSync(path.join(project, 'hello.ts'), 'utf8'))
     .toContain('edited by smoke test')
+})
+
+test('keeps the tree virtualized for a large directory', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /big/ }).click()
+  await expect(page.getByRole('treeitem', { name: /f0\.ts/ })).toBeVisible()
+  // 300 files would all render if the tree lost its viewport height.
+  expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
 })
 
 test('renders the markdown preview', async ({ page }) => {

@@ -42,6 +42,10 @@ Files never leave the machine. Product rules: `docs/intent.md`, `docs/spec.md`,
 
 ## Gotchas
 
+- Keep files small: a source file should stay under 500 lines and a test file under
+  800. Exceptions are generated files (embedded assets, generated CSS), fixtures/data,
+  and single-purpose protocol tables - note the reason in the file header when you
+  exceed it. Split by concern instead of growing a file.
 - Security is a feature: bind 127.0.0.1, token on every request (constant-time
   compare), Host + Origin checks on the WebSocket upgrade.
 - Saves are atomic (temp + fsync + rename + dir fsync) and preserve file mode.

@@ -87,6 +87,11 @@ each, merged in order with the full gates). Numbers are the owner's.
       issues on many elements; (#15) squircle shapes on UI elements; (#16) animate the
       sidebar open/close; (#17) accessibility options - reduce motion.
 - [ ] W7 Responsiveness (#6): the layout does not adapt to narrow windows.
+- [ ] W8 Store split: `web/src/state/store.ts` is 844 lines - split it by concern
+      (state shape + defaults, settings/session persistence, search, tree ops, tabs,
+      root switching), keeping the exported store API stable and tests green. New rule
+      in AGENTS.md: source files under 500 lines, tests under 800, exceptions
+      (generated files, fixtures, protocol tables) noted in the file header.
 
 ## Verification gates
 

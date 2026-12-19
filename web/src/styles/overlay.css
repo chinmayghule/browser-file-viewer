@@ -65,3 +65,44 @@
   transform-origin: center center;
   will-change: transform;
 }
+
+/* Code and table fullscreen: scroll instead of zoom/pan. */
+.svg-stage.block-stage {
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+  padding: 24px;
+  cursor: auto;
+  touch-action: auto;
+  user-select: text;
+}
+
+.block-full-content {
+  margin: auto;
+  max-width: 100%;
+}
+
+pre.block-full-content {
+  min-width: min(100%, 40rem);
+  max-height: none;
+  padding: 12px;
+  background: var(--panel);
+  color: var(--foreground);
+  border-radius: var(--radius-md);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.block-full-content table {
+  border-collapse: collapse;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.block-full-content th,
+.block-full-content td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+}

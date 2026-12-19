@@ -5,6 +5,7 @@ import { Tree } from './components/Tree'
 import { StatusBar } from './components/StatusBar'
 import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
+import { ViewerHeader } from './components/ViewerHeader'
 import { Search } from './components/Search'
 import { Settings } from './components/Settings'
 import { DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
@@ -166,6 +167,9 @@ export default function App() {
             </button>
           </div>
         </Show>
+        <Show when={activeTab()}>
+          {(tab) => <ViewerHeader tab={tab()} />}
+        </Show>
         <section class="flex min-h-0 flex-1">
           <Show
             when={activeTab()}
@@ -183,7 +187,7 @@ export default function App() {
                   onCursor={(line, col) => actions.setCursor(line, col)}
                 />
               }>
-                <MarkdownPreview doc={tab().doc} />
+                <MarkdownPreview doc={tab().doc} zoom={tab().zoom} />
               </Show>
             )}
           </Show>

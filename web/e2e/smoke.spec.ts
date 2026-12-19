@@ -17,7 +17,12 @@ test.beforeAll(async () => {
 
   project = fs.mkdtempSync(path.join(os.tmpdir(), 'bfv-e2e-project-'))
   fs.writeFileSync(path.join(project, 'hello.ts'), 'export const hello = "world"\n')
-  fs.writeFileSync(path.join(project, 'README.md'), '# Smoke\n\nSome *markdown*.\n')
+  fs.writeFileSync(
+    path.join(project, 'README.md'),
+    '# Smoke\n\nSome *markdown*.\n\n[A link](https://example.com).\n\n```ts\nconst answer: number = 42\n```\n\n| Name | Value |\n| ---- | ----: |\n| a    |     1 |\n',
+  )
+  // Over the 1MB guard: rendered as escaped plain text.
+  fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
@@ -60,7 +65,7 @@ test('edits and saves with Ctrl+S', async ({ page }) => {
 
 test('keeps the tree virtualized for a large directory', async ({ page }) => {
   await page.goto(url)
-  await page.getByRole('treeitem', { name: /big/ }).click()
+  await page.getByRole('treeitem', { name: /big$/ }).click()
   await expect(page.getByRole('treeitem', { name: /f0\.ts/ })).toBeVisible()
   // 300 files would all render if the tree lost its viewport height.
   expect(await page.getByRole('treeitem').count()).toBeLessThan(100)
@@ -71,4 +76,97 @@ test('renders the markdown preview', async ({ page }) => {
   await page.getByRole('treeitem', { name: /README\.md/ }).click()
   await expect(page.getByRole('heading', { name: 'Smoke' })).toBeVisible()
   await expect(page.getByText('Some markdown.')).toBeVisible()
+})
+
+test('zooms the preview and the editor from the viewer header', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /README\.md/ }).click()
+  const preview = page.locator('.md-preview')
+  await expect(page.getByRole('button', { name: /Zoom 100%/ })).toBeVisible()
+  const before = parseFloat(await preview.evaluate((el) => getComputedStyle(el).fontSize))
+
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(page.getByRole('button', { name: /Zoom 120%/ })).toBeVisible()
+  const after = parseFloat(await preview.evaluate((el) => getComputedStyle(el).fontSize))
+  expect(after).toBeGreaterThan(before)
+
+  // The percentage is editable and clamps to 50-300%.
+  await page.getByRole('button', { name: /Zoom 120%/ }).click()
+  const input = page.getByRole('textbox', { name: 'Zoom percentage' })
+  await input.fill('1000')
+  await input.press('Enter')
+  await expect(page.getByRole('button', { name: /Zoom 300%/ })).toBeVisible()
+
+  // Raw mode: the same zoom scales the editor font.
+  await page.getByRole('button', { name: 'Raw', exact: true }).click()
+  await expect
+    .poll(async () => parseFloat(await page.locator('.cm-scroller').evaluate((el) => getComputedStyle(el).fontSize)))
+    .toBeGreaterThan(21)
+})
+
+test('keeps markdown chrome working and links safe', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /README\.md/ }).click()
+
+  const link = page.getByRole('link', { name: 'A link' })
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+
+  const wrap = page.getByRole('button', { name: 'Toggle line wrapping' })
+  await wrap.click()
+  await expect(wrap).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.code-block.wrap')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Open code fullscreen' }).click()
+  await expect(page.locator('.svg-overlay.open pre.block-full-content')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.svg-overlay')).not.toHaveClass(/open/)
+
+  await page.getByRole('button', { name: 'Open table fullscreen' }).click()
+  await expect(page.locator('.svg-overlay.open table.block-full-content')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.svg-overlay')).not.toHaveClass(/open/)
+})
+
+test('reloads the file from disk only after confirming', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  await expect(page.locator('.cm-content')).toBeVisible()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('\n// dirty marker')
+  await expect(page.locator('.cm-content')).toContainText('dirty marker')
+
+  page.once('dialog', (dialog) => void dialog.dismiss())
+  await page.getByRole('button', { name: 'Reload file from disk' }).click()
+  await expect(page.locator('.cm-content')).toContainText('dirty marker')
+
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Reload file from disk' }).click()
+  await expect(page.locator('.cm-content')).not.toContainText('dirty marker')
+})
+
+test('renders huge markdown as plain text', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /big\.md/ }).click()
+  await expect(page.locator('.md-plain')).toBeVisible()
+  await expect(page.locator('.md-body')).toHaveCount(0)
+})
+
+test('follows the dark theme in the editor', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bfv-settings', JSON.stringify({ theme: 'dark' })))
+  await page.goto(url)
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  await expect(page.locator('.cm-content')).toBeVisible()
+  // The language (and its highlight style) may arrive after the LSP attempt.
+  await expect.poll(() => page.locator('.cm-content span').count(), { timeout: 15_000 }).toBeGreaterThan(0)
+  const colored = await page.evaluate(() => {
+    const content = document.querySelector('.cm-content')
+    if (!content) return false
+    const foreground = getComputedStyle(content).color
+    return [...content.querySelectorAll('span')].some((span) => getComputedStyle(span).color !== foreground)
+  })
+  expect(colored).toBe(true)
 })

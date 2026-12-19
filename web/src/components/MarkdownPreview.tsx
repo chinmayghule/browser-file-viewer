@@ -1,42 +1,85 @@
-import { createEffect, createSignal, onCleanup } from 'solid-js'
+import { createEffect, createSignal, onCleanup, Show } from 'solid-js'
 import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import DOMPurify, { type Config } from 'dompurify'
+
+/** Above this size markdown renders as escaped plain text instead. */
+const MAX_MARKDOWN_SIZE = 1024 * 1024
+/** Above this size inline SVG falls back to a code block. */
+const MAX_SVG_SIZE = 256 * 1024
+const MERMAID_LANGUAGE = 'mermaid'
+const COPY_RESET_MS = 1500
+const DIAGRAM_ZOOM = { min: 0.2, max: 8, sensitivity: 0.0015 }
+
+/** Scripts never belong in a document; foreignObject and style only in SVG. */
+const SVG_SANITIZE: Config = {
+  USE_PROFILES: { svg: true, svgFilters: true },
+  FORBID_TAGS: ['script', 'foreignobject', 'style'],
+}
+
+/** Mermaid's own SVG keeps its <style>, but never a script. */
+const MERMAID_SANITIZE: Config = {
+  USE_PROFILES: { svg: true, svgFilters: true, html: true },
+  FORBID_TAGS: ['script'],
+}
+
+const isDark = () => document.documentElement.classList.contains('dark')
 
 let mermaidPromise: Promise<typeof import('mermaid').default> | undefined
 let renderSeq = 0
-
-const DIAGRAM_ZOOM = { min: 0.2, max: 8, sensitivity: 0.0015 }
+let mermaidGeneration = 0
 
 function loadMermaid() {
-  mermaidPromise ??= import('mermaid').then((m) => {
-    m.default.initialize({ startOnLoad: false, theme: 'dark' })
-    return m.default
-  })
+  mermaidPromise ??= import('mermaid').then((m) => m.default)
   return mermaidPromise
 }
 
+/**
+ * Render every mermaid fence into a holder, and re-render existing holders
+ * (their source is kept on the element) so a theme change recolors them.
+ * The generated SVG is sanitized before injection.
+ */
 async function renderMermaid(pane: HTMLElement) {
   const blocks = [...pane.querySelectorAll('code.language-mermaid')]
-  if (!blocks.length) return
+  const holders = [...pane.querySelectorAll<HTMLElement>('.mermaid-holder')]
+  if (!blocks.length && !holders.length) return
+  const generation = ++mermaidGeneration
   const mermaid = await loadMermaid()
+  if (generation !== mermaidGeneration) return
+  // Read at render time: initialize again to follow the live theme.
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: isDark() ? 'dark' : 'default' })
+
+  const targets: { holder: HTMLElement; source: string }[] = []
+  for (const holder of holders) {
+    if (holder.dataset.source) targets.push({ holder, source: holder.dataset.source })
+  }
   for (const block of blocks) {
-    const source = block.textContent ?? ''
-    const holder = document.createElement('div')
-    holder.className = 'mermaid-holder'
     const pre = block.closest('pre')
     if (!pre) continue
+    const holder = document.createElement('div')
+    holder.className = 'mermaid-holder'
+    holder.dataset.source = block.textContent ?? ''
     pre.replaceWith(holder)
+    targets.push({ holder, source: holder.dataset.source })
+  }
+
+  for (const { holder, source } of targets) {
+    const id = `mermaid-${++renderSeq}`
     try {
-      const { svg } = await mermaid.render(`mermaid-${++renderSeq}`, source)
-      holder.innerHTML = svg
+      const { svg } = await mermaid.render(id, source)
+      if (generation !== mermaidGeneration) return
+      holder.innerHTML = DOMPurify.sanitize(svg, MERMAID_SANITIZE)
+      holder.classList.remove('mermaid-error')
     } catch (err) {
+      if (generation !== mermaidGeneration) return
       holder.textContent = `mermaid error: ${(err as Error).message}`
       holder.classList.add('mermaid-error')
+    } finally {
+      // Mermaid leaves its scratch element behind when parsing fails.
+      document.getElementById(`d${id}`)?.remove()
     }
   }
 }
 
-const COPY_RESET_MS = 1500
 const copyTimers = new WeakMap<HTMLElement, number>()
 
 function makeButton(className: string, label: string, title: string): HTMLButtonElement {
@@ -55,36 +98,75 @@ function makeButton(className: string, label: string, title: string): HTMLButton
  * delegation on the preview container.
  */
 function decorate(pane: HTMLElement) {
-  for (const pre of pane.querySelectorAll('pre')) {
-    if (pre.parentElement?.classList.contains('code-block')) continue
-    if (pre.querySelector('code.language-mermaid')) continue // becomes a diagram
-    const wrapper = document.createElement('div')
-    wrapper.className = 'code-block'
-    pre.replaceWith(wrapper)
-    wrapper.append(pre, makeButton('code-copy', 'Copy', 'Copy code'))
+  for (const a of pane.querySelectorAll('a[href]')) {
+    a.setAttribute('target', '_blank')
+    a.setAttribute('rel', 'noopener noreferrer')
   }
 
-  for (const table of pane.querySelectorAll('table')) {
-    if (table.parentElement?.classList.contains('table-scroll')) continue
-    const wrapper = document.createElement('div')
-    wrapper.className = 'table-scroll'
-    table.replaceWith(wrapper)
-    wrapper.append(table)
-  }
-
-  for (const holder of pane.querySelectorAll('.mermaid-holder')) {
-    if (!holder.querySelector('svg') || holder.querySelector('.diagram-open')) continue
-    holder.classList.add('diagram-block')
-    holder.append(makeButton('diagram-open', '\u26f6', 'Open diagram fullscreen'))
-  }
-
-  for (const svg of pane.querySelectorAll('svg')) {
-    if (svg.closest('.mermaid-holder') || svg.parentElement?.classList.contains('diagram-block')) continue
+  // Inline SVG: re-sanitize with the SVG profile; oversized markup stays code.
+  for (const svg of [...pane.querySelectorAll('svg')]) {
+    if (!svg.isConnected) continue
+    if (svg.closest('.mermaid-holder') || svg.closest('.diagram-block')) continue
     if (svg.parentElement?.closest('svg')) continue // nested svg belongs to the outer diagram
+    const markup = svg.outerHTML
+    if (markup.length > MAX_SVG_SIZE) {
+      const pre = document.createElement('pre')
+      const code = document.createElement('code')
+      code.className = 'language-xml'
+      code.textContent = markup
+      pre.append(code)
+      svg.replaceWith(pre)
+      continue
+    }
+    const template = document.createElement('template')
+    template.innerHTML = DOMPurify.sanitize(markup, SVG_SANITIZE)
+    const clean = template.content.querySelector('svg')
+    if (!clean) {
+      svg.remove()
+      continue
+    }
     const wrapper = document.createElement('span')
     wrapper.className = 'diagram-block'
     svg.replaceWith(wrapper)
-    wrapper.append(svg, makeButton('diagram-open', '\u26f6', 'Open diagram fullscreen'))
+    wrapper.append(clean, makeButton('diagram-open', '\u26f6', 'Open diagram fullscreen'))
+  }
+
+  for (const pre of pane.querySelectorAll('pre')) {
+    if (pre.closest('.code-block')) continue
+    if (pre.querySelector(`code.language-${MERMAID_LANGUAGE}`)) continue // becomes a diagram
+    const wrapper = document.createElement('div')
+    wrapper.className = 'code-block'
+    pre.replaceWith(wrapper)
+    const head = document.createElement('div')
+    head.className = 'code-head'
+    const label = document.createElement('span')
+    label.className = 'code-label'
+    const language = pre.querySelector('code')?.className.match(/language-([\w-]+)/)?.[1]
+    label.textContent = language ?? 'Code'
+    const tools = document.createElement('span')
+    tools.className = 'code-tools'
+    const wrap = makeButton('code-wrap', 'Wrap', 'Toggle line wrapping')
+    wrap.setAttribute('aria-pressed', 'false')
+    tools.append(wrap, makeButton('code-copy', 'Copy', 'Copy code'), makeButton('block-open', '\u26f6', 'Open code fullscreen'))
+    head.append(label, tools)
+    wrapper.append(head, pre)
+  }
+
+  for (const table of pane.querySelectorAll('table')) {
+    if (table.closest('.table-block')) continue
+    const wrapper = document.createElement('div')
+    wrapper.className = 'table-block'
+    const scroll = document.createElement('div')
+    scroll.className = 'table-scroll'
+    table.replaceWith(wrapper)
+    scroll.append(table)
+    wrapper.append(scroll, makeButton('block-open', '\u26f6', 'Open table fullscreen'))
+  }
+
+  for (const holder of pane.querySelectorAll<HTMLElement>('.mermaid-holder')) {
+    if (!holder.querySelector('svg') || holder.querySelector('.diagram-open')) continue
+    holder.classList.add('diagram-block')
+    holder.append(makeButton('diagram-open', '\u26f6', 'Open diagram fullscreen'))
   }
 }
 
@@ -134,8 +216,10 @@ function flashCopy(button: HTMLElement, ok: boolean) {
   )
 }
 
+type Viewer = { kind: 'svg'; svg: SVGSVGElement } | { kind: 'block'; label: string; node: HTMLElement }
+
 /** Rendered markdown: sanitized HTML, lazy mermaid diagrams and block chrome. */
-export function MarkdownPreview(props: { doc: string }) {
+export function MarkdownPreview(props: { doc: string; zoom: number }) {
   let pane: HTMLDivElement | undefined
   let stage: HTMLDivElement | undefined
   let shown: SVGSVGElement | undefined
@@ -147,13 +231,18 @@ export function MarkdownPreview(props: { doc: string }) {
   let lastX = 0
   let lastY = 0
 
-  const [viewer, setViewer] = createSignal<SVGSVGElement | null>(null)
+  const [viewer, setViewer] = createSignal<Viewer | null>(null)
+
+  const tooLarge = () => props.doc.length > MAX_MARKDOWN_SIZE
+  const html = () => DOMPurify.sanitize(marked.parse(props.doc, { async: false }) as string)
+  const overlayLabel = () => {
+    const current = viewer()
+    return current?.kind === 'block' ? `${current.label} fullscreen` : 'Diagram viewer'
+  }
 
   onCleanup(() => {
     disposed = true
   })
-
-  const html = () => DOMPurify.sanitize(marked.parse(props.doc, { async: false }) as string)
 
   const onPaneClick = (event: MouseEvent) => {
     const target = event.target
@@ -165,10 +254,28 @@ export function MarkdownPreview(props: { doc: string }) {
       void copyText(code.textContent ?? '').then((ok) => flashCopy(copyButton, ok))
       return
     }
-    const openButton = target.closest('.diagram-open')
-    if (openButton) {
-      const svg = openButton.closest('.diagram-block')?.querySelector('svg')
-      if (svg instanceof SVGSVGElement) setViewer(svg)
+    const wrapButton = target.closest('.code-wrap')
+    if (wrapButton instanceof HTMLElement) {
+      const block = wrapButton.closest('.code-block')
+      if (!block) return
+      const wrapped = block.classList.toggle('wrap')
+      wrapButton.setAttribute('aria-pressed', wrapped ? 'true' : 'false')
+      return
+    }
+    const openButton = target.closest('.block-open')
+    if (openButton instanceof HTMLElement) {
+      const block = openButton.closest('.code-block, .table-block')
+      const content = block?.querySelector('pre, table')
+      if (content instanceof HTMLElement) {
+        const label = block?.querySelector('.code-label')?.textContent ?? 'Table'
+        setViewer({ kind: 'block', label, node: content })
+      }
+      return
+    }
+    const diagramButton = target.closest('.diagram-open')
+    if (diagramButton) {
+      const svg = diagramButton.closest('.diagram-block')?.querySelector('svg')
+      if (svg instanceof SVGSVGElement) setViewer({ kind: 'svg', svg })
     }
   }
 
@@ -193,7 +300,7 @@ export function MarkdownPreview(props: { doc: string }) {
   }
 
   const onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) return
+    if (event.button !== 0 || !shown) return
     dragging = true
     lastX = event.clientX
     lastY = event.clientY
@@ -215,13 +322,34 @@ export function MarkdownPreview(props: { doc: string }) {
     if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)
   }
 
-  // Bring the diagram into the overlay, fitted to the viewport, and tear the
-  // overlay listeners down again when it closes.
+  // Bring the diagram or block into the overlay and tear the overlay listeners
+  // down again when it closes. Diagrams get wheel zoom and drag pan; code and
+  // tables just scroll.
   createEffect(
     () => viewer(),
-    (svg) => {
+    (current) => {
       const viewport = stage
-      if (!svg || !viewport) return
+      if (!current || !viewport) return
+
+      if (current.kind === 'block') {
+        const clone = current.node.cloneNode(true) as HTMLElement
+        clone.classList.add('block-full-content')
+        viewport.classList.add('block-stage')
+        viewport.append(clone)
+        const onKey = (event: KeyboardEvent) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          setViewer(null)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => {
+          window.removeEventListener('keydown', onKey)
+          viewport.classList.remove('block-stage')
+          clone.remove()
+        }
+      }
+
+      const svg = current.svg
       const rect = svg.getBoundingClientRect()
       const clone = svg.cloneNode(true) as SVGSVGElement
       clone.style.maxWidth = 'none'
@@ -265,7 +393,7 @@ export function MarkdownPreview(props: { doc: string }) {
   createEffect(
     () => props.doc,
     () => {
-      if (!pane) return
+      if (!pane || tooLarge()) return
       // The DOM has the new html by now; annotate it and render diagrams into it.
       decorate(pane)
       void renderMermaid(pane).then(() => {
@@ -275,25 +403,52 @@ export function MarkdownPreview(props: { doc: string }) {
     },
   )
 
+  // Re-render diagrams when the app theme flips (.dark on <html>).
+  createEffect(
+    () => document.documentElement,
+    (root) => {
+      const observer = new MutationObserver(() => {
+        if (!pane || tooLarge()) return
+        void renderMermaid(pane).then(() => {
+          if (disposed || !pane) return
+          decorate(pane)
+        })
+      })
+      observer.observe(root, { attributes: true, attributeFilter: ['class'] })
+      onCleanup(() => observer.disconnect())
+    },
+  )
+
   return (
     <>
-      <div class="md-preview" ref={pane} innerHTML={html()} onClick={onPaneClick} />
+      <div
+        class="md-preview"
+        ref={pane}
+        onClick={onPaneClick}
+        style={{ '--file-zoom': String(props.zoom) }}
+      >
+        <Show when={!tooLarge()} fallback={<pre class="md-plain">{props.doc}</pre>}>
+          <div class="md-body" innerHTML={html()} />
+        </Show>
+      </div>
       <div
         class={`svg-overlay${viewer() ? ' open' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Diagram viewer"
+        aria-label={overlayLabel()}
         onClick={() => setViewer(null)}
       >
         <button
           type="button"
           class="svg-overlay-close"
-          aria-label="Close fullscreen diagram"
+          aria-label="Close fullscreen"
           onClick={() => setViewer(null)}
         >
           &times;
         </button>
-        <span class="svg-overlay-hint">Scroll to zoom &middot; drag to pan &middot; Esc to close</span>
+        <span class="svg-overlay-hint">
+          {viewer()?.kind === 'svg' ? 'Scroll to zoom \u00b7 drag to pan \u00b7 Esc to close' : 'Esc to close'}
+        </span>
         <div
           class="svg-stage"
           ref={stage}

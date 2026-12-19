@@ -1,4 +1,4 @@
-import { For } from 'solid-js'
+import { createEffect, createSignal, For } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { actions, store, type Settings as SettingsType } from '../state/store'
 import { Button } from '~/components/ui/button'
@@ -6,12 +6,13 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Slider } from '~/components/ui/slider'
-import { APP_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
+import { APP_ZOOM, FONT_SIZE, READING_FONT_STACKS, SIDEBAR_WIDTH } from '../lib/constants'
+import { DEFAULT_SHORTCUTS, formatShortcut, shortcutFromEvent, type ShortcutAction } from '../lib/shortcuts'
 
 const THEME_OPTIONS: { value: SettingsType['theme']; label: string }[] = [
-  { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'System' },
 ]
 
 const FONT_FAMILIES: { value: SettingsType['fontFamily']; label: string }[] = [
@@ -19,11 +20,39 @@ const FONT_FAMILIES: { value: SettingsType['fontFamily']; label: string }[] = [
   { value: 'system', label: 'System' },
 ]
 
+const READING_FONTS: { value: SettingsType['readingFont']; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'monospace', label: 'Monospace' },
+]
+
 const SIDEBAR_SIDES: { value: SettingsType['sidebarSide']; label: string }[] = [
   { value: 'left', label: 'Left' },
   { value: 'right', label: 'Right' },
 ]
 
+const SHORTCUT_GROUPS: { title: string; items: { action: ShortcutAction; label: string }[] }[] = [
+  {
+    title: 'File zoom',
+    items: [
+      { action: 'fileZoomIn', label: 'Zoom in' },
+      { action: 'fileZoomOut', label: 'Zoom out' },
+      { action: 'fileZoomReset', label: 'Reset zoom' },
+    ],
+  },
+  {
+    title: 'App',
+    items: [
+      { action: 'appZoomIn', label: 'Zoom in' },
+      { action: 'appZoomOut', label: 'Zoom out' },
+      { action: 'appZoomReset', label: 'Reset zoom' },
+      { action: 'search', label: 'Search files' },
+      { action: 'settings', label: 'Settings' },
+      { action: 'sidebar', label: 'Toggle sidebar' },
+      { action: 'closeTab', label: 'Close tab' },
+    ],
+  },
+]
 
 /** Label above a control, with an optional current value on the right. */
 function Field(props: { label: string; value?: string; children: JSX.Element }) {
@@ -38,14 +67,87 @@ function Field(props: { label: string; value?: string; children: JSX.Element }) 
   )
 }
 
+/**
+ * Click to record: the next key press becomes the binding. Escape cancels,
+ * and the reset button puts the default back.
+ */
+function ShortcutRecorder(props: { label: string; action: ShortcutAction }) {
+  const [recording, setRecording] = createSignal(false)
+  const value = () => store.settings.shortcuts[props.action]
+  const defaultValue = DEFAULT_SHORTCUTS[props.action]
+
+  return (
+    <div class="flex items-center gap-1.5">
+      <Button
+        variant={recording() ? 'secondary' : 'outline'}
+        size="sm"
+        class="flex-1 justify-between font-mono text-xs"
+        aria-label={`${props.label} shortcut${recording() ? ', press keys' : `, ${formatShortcut(value())}`}`}
+        onClick={() => setRecording(true)}
+        onBlur={() => setRecording(false)}
+        onKeyDown={(event) => {
+          if (!recording()) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Escape') {
+            setRecording(false)
+            return
+          }
+          const shortcut = shortcutFromEvent(event)
+          if (shortcut) {
+            actions.setShortcut(props.action, shortcut)
+            setRecording(false)
+          }
+        }}
+      >
+        <span class="text-muted-foreground">{props.label}</span>
+        <span>{recording() ? 'Press keys…' : formatShortcut(value())}</span>
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={`Reset ${props.label} shortcut`}
+        title="Reset to default"
+        disabled={value() === defaultValue}
+        onClick={() => actions.resetShortcut(props.action)}
+      >
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+      </Button>
+    </div>
+  )
+}
+
 const first = (value: number | readonly number[]): number => (typeof value === 'number' ? value : value[0])
 
 /** Settings dialog over the store, using Solid UI controls. */
 export function Settings() {
   const s = () => store.settings
+
+  // .md-preview reads --font-reading; the panel is always mounted, so the
+  // token follows the setting from boot on.
+  createEffect(
+    () => s().readingFont,
+    (readingFont) => {
+      document.documentElement.style.setProperty('--font-reading', READING_FONT_STACKS[readingFont])
+    },
+  )
+
   return (
     <Dialog open={store.settingsOpen} onOpenChange={(open) => actions.toggleSettings(open)}>
-      <DialogContent class="sm:max-w-md">
+      <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
@@ -92,7 +194,7 @@ export function Settings() {
             />
           </Field>
 
-          <Field label="Font family">
+          <Field label="Interface font">
             <Select
               value={s().fontFamily}
               items={FONT_FAMILIES}
@@ -100,11 +202,30 @@ export function Settings() {
                 if (value) actions.setSetting('fontFamily', value as SettingsType['fontFamily'])
               }}
             >
-              <SelectTrigger class="w-full" aria-label="Font family">
+              <SelectTrigger class="w-full" aria-label="Interface font">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <For each={FONT_FAMILIES}>
+                  {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
+                </For>
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field label="Reading font">
+            <Select
+              value={s().readingFont}
+              items={READING_FONTS}
+              onValueChange={(value) => {
+                if (value) actions.setSetting('readingFont', value as SettingsType['readingFont'])
+              }}
+            >
+              <SelectTrigger class="w-full" aria-label="Reading font">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <For each={READING_FONTS}>
                   {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
                 </For>
               </SelectContent>
@@ -150,9 +271,25 @@ export function Settings() {
               onValueChange={(value) => actions.setSetting('sidebarWidth', first(value))}
             />
           </Field>
+
+          <div class="grid gap-2">
+            <span class="text-sm font-medium">Keyboard shortcuts</span>
+            <For each={SHORTCUT_GROUPS}>
+              {(group) => (
+                <div class="grid gap-1.5">
+                  <span class="text-xs text-muted-foreground">{group.title}</span>
+                  <For each={group.items}>
+                    {(item) => <ShortcutRecorder label={item.label} action={item.action} />}
+                  </For>
+                </div>
+              )}
+            </For>
+            <p class="text-xs text-muted-foreground">Click a shortcut, then press the new keys. Escape cancels.</p>
+          </div>
         </div>
 
-        <DialogFooter>
+        {/* bg-muted is shadowed by an app alias, so the band uses accent. */}
+        <DialogFooter class="bg-accent/50">
           <Button variant="outline" onClick={() => actions.resetSettings()}>
             Reset to defaults
           </Button>

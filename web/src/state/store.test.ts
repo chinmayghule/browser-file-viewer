@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { actions, api, isDirty, isMarkdown, store, type Tab } from './store'
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
 
 // Tabs are only created through openFile, so the network client is stubbed.
 // The store is a module singleton: every test starts from no tabs.
 beforeEach(() => {
   vi.restoreAllMocks()
   for (const tab of [...store.tabs]) actions.closeTab(tab.path)
+  actions.resetSettings()
+  actions.setLspEnabled(true)
+  if (!store.sidebarOpen) actions.toggleSidebar()
+  for (const path of Object.keys(store.fileZooms)) delete store.fileZooms[path]
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
@@ -102,6 +107,27 @@ describe('zoomTab', () => {
     actions.zoomTab('missing.txt', 1)
     expect(store.tabs[0].zoom).toBe(1)
   })
+
+  it('remembers a file zoom after the tab closes', async () => {
+    await open('a.txt')
+    actions.zoomTab('a.txt', 0.2)
+    actions.closeTab('a.txt')
+    await open('a.txt')
+    expect(store.tabs[0].zoom).toBe(1.2)
+  })
+})
+
+describe('app zoom', () => {
+  it('bumps by the step, clamps to APP_ZOOM and resets to 100%', () => {
+    actions.bumpAppZoom(0.05)
+    expect(store.settings.zoom).toBe(1.05)
+    actions.bumpAppZoom(10)
+    expect(store.settings.zoom).toBe(2)
+    actions.bumpAppZoom(-10)
+    expect(store.settings.zoom).toBe(0.5)
+    actions.resetAppZoom()
+    expect(store.settings.zoom).toBe(1)
+  })
 })
 
 describe('toggleMode', () => {
@@ -131,5 +157,105 @@ describe('persistSession', () => {
       active: 'main.go',
       expanded: ['', 'src'],
     })
+  })
+})
+
+describe('persistSettings', () => {
+  it('writes a versioned blob with lsp, sidebar, file zooms and shortcuts', async () => {
+    await open('a.txt')
+    actions.zoomTab('a.txt', 0.1)
+    actions.toggleSidebar()
+    actions.setLspEnabled(false)
+    actions.setShortcut('search', 'Ctrl+f')
+    // Node tests load solid's server build, so the persistence effect that
+    // runs in the browser does not; snapshot explicitly instead.
+    actions.persistSettings()
+
+    const blob = JSON.parse(localStorage.getItem('bfv-settings') ?? 'null')
+    expect(blob.version).toBe(2)
+    expect(blob.settings.shortcuts.search).toBe('Ctrl+f')
+    expect(blob.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
+    expect(blob.lspEnabled).toBe(false)
+    expect(blob.sidebarOpen).toBe(false)
+    expect(blob.fileZooms).toEqual({ 'a.txt': 1.1 })
+  })
+
+  it('persists word wrap, reading font and theme changes through the settings effect', () => {
+    actions.setSetting('wordWrap', false)
+    actions.setSetting('readingFont', 'serif')
+    actions.setSetting('theme', 'light')
+    actions.persistSettings()
+
+    const blob = JSON.parse(localStorage.getItem('bfv-settings') ?? 'null')
+    expect(blob.settings.wordWrap).toBe(false)
+    expect(blob.settings.readingFont).toBe('serif')
+    expect(blob.settings.theme).toBe('light')
+  })
+
+  it('resets shortcuts along with the other settings', () => {
+    actions.setShortcut('sidebar', 'Ctrl+Shift+b')
+    actions.resetSettings()
+    expect(store.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
+    expect(store.settings.wordWrap).toBe(true)
+    expect(store.settings.readingFont).toBe('system')
+  })
+})
+
+describe('settings boot', () => {
+  it('migrates the flat v1 blob and fills the new fields with defaults', async () => {
+    localStorage.setItem('bfv-settings', JSON.stringify({ theme: 'dark', fontSize: 20, wordWrap: false }))
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.theme).toBe('dark')
+    expect(fresh.store.settings.fontSize).toBe(20)
+    expect(fresh.store.settings.wordWrap).toBe(false)
+    expect(fresh.store.settings.readingFont).toBe('system')
+    expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
+    expect(fresh.store.lspEnabled).toBe(true)
+    expect(fresh.store.sidebarOpen).toBe(true)
+    expect(fresh.store.fileZooms).toEqual({})
+  })
+
+  it('restores the v2 blob, merging partial shortcuts over the defaults', async () => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({
+        version: 2,
+        settings: { theme: 'light', shortcuts: { search: 'Ctrl+f' } },
+        lspEnabled: false,
+        sidebarOpen: false,
+        fileZooms: { 'a.txt': 1.5 },
+      }),
+    )
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.theme).toBe('light')
+    expect(fresh.store.settings.shortcuts.search).toBe('Ctrl+f')
+    expect(fresh.store.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
+    expect(fresh.store.settings.fontSize).toBe(14)
+    expect(fresh.store.lspEnabled).toBe(false)
+    expect(fresh.store.sidebarOpen).toBe(false)
+    expect(fresh.store.fileZooms['a.txt']).toBe(1.5)
+  })
+
+  it('clamps out-of-range values from an old blob', async () => {
+    localStorage.setItem('bfv-settings', JSON.stringify({ fontSize: 99, zoom: 0.1, sidebarWidth: 9999 }))
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.fontSize).toBe(32)
+    expect(fresh.store.settings.zoom).toBe(0.5)
+    expect(fresh.store.settings.sidebarWidth).toBe(480)
+  })
+
+  it('falls back to defaults on unparseable storage', async () => {
+    localStorage.setItem('bfv-settings', '{not json')
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.wordWrap).toBe(true)
+    expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
   })
 })

@@ -7,7 +7,14 @@ import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { Search } from './components/Search'
 import { Settings } from './components/Settings'
-import { DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
+import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
+
+/** True while focus is in a field or the editor: app zoom must not fire there. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+}
 
 export default function App() {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -21,34 +28,51 @@ export default function App() {
       const onScheme = (e: MediaQueryListEvent) => setSchemeDark(e.matches)
       media.addEventListener('change', onScheme)
       const onKey = (e: KeyboardEvent) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+        const shortcuts = store.settings.shortcuts
+        /** Prevents the browser default when the event hits the binding. */
+        const hit = (action: ShortcutAction): boolean => {
+          if (!matchesShortcut(e, shortcuts[action])) return false
           e.preventDefault()
-          document.querySelector<HTMLInputElement>('.search-input')?.focus()
+          return true
         }
-        if ((e.ctrlKey || e.metaKey) && e.key === ',') {
-          e.preventDefault()
-          actions.toggleSettings()
-        }
-        if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
-          e.preventDefault()
-          actions.toggleSidebar()
-        }
-        if (e.altKey && e.key === 'w') {
-          e.preventDefault()
-          if (store.active) actions.closeTab(store.active)
-        }
-        if (e.altKey && (e.key === '+' || e.key === '=')) {
-          e.preventDefault()
+        if (hit('fileZoomIn')) {
           if (store.active) actions.zoomTab(store.active, FILE_ZOOM.step)
+          return
         }
-        if (e.altKey && e.key === '-') {
-          e.preventDefault()
+        if (hit('fileZoomOut')) {
           if (store.active) actions.zoomTab(store.active, -FILE_ZOOM.step)
+          return
         }
-        if (e.altKey && e.key === '0') {
-          e.preventDefault()
+        if (hit('fileZoomReset')) {
           if (store.active) actions.setTabZoom(store.active, DEFAULT_FILE_ZOOM)
+          return
         }
+        if (hit('closeTab')) {
+          if (store.active) actions.closeTab(store.active)
+          return
+        }
+        if (hit('search')) {
+          document.querySelector<HTMLInputElement>('.search-input')?.focus()
+          return
+        }
+        if (hit('settings')) {
+          actions.toggleSettings()
+          return
+        }
+        if (hit('sidebar')) {
+          actions.toggleSidebar()
+          return
+        }
+        if (isTypingTarget(e.target)) return
+        if (hit('appZoomIn')) {
+          actions.bumpAppZoom(APP_ZOOM.step / 100)
+          return
+        }
+        if (hit('appZoomOut')) {
+          actions.bumpAppZoom(-APP_ZOOM.step / 100)
+          return
+        }
+        if (hit('appZoomReset')) actions.resetAppZoom()
       }
       window.addEventListener('keydown', onKey)
       const stop = actions.watch()

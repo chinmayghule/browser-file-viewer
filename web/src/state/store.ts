@@ -1,11 +1,16 @@
 // All client state: the lazily loaded tree, open tabs and the active file.
 
-import { createStore } from 'solid-js'
+import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
-import { DEFAULT_FILE_ZOOM, FILE_ZOOM } from '../lib/constants'
+import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
+import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 const clampFileZoom = (zoom: number) =>
-  Math.min(FILE_ZOOM.max, Math.max(FILE_ZOOM.min, Number(zoom.toFixed(2))))
+  clamp(Number(zoom.toFixed(2)), FILE_ZOOM.min, FILE_ZOOM.max)
+
+const clampAppZoom = (zoom: number) => clamp(Number(zoom.toFixed(2)), APP_ZOOM.min / 100, APP_ZOOM.max / 100)
 
 export type Tab = {
   path: string
@@ -22,6 +27,8 @@ type State = {
   entries: Record<string, Entry[]>
   expanded: Record<string, boolean>
   tabs: Tab[]
+  /** Per-file editor zoom by path, so it survives closing a tab. */
+  fileZooms: Record<string, number>
   active: string | null
   status: string
   searchResults: Match[]
@@ -45,30 +52,79 @@ export type Settings = {
   sidebarWidth: number
   /** UI font: Inter Variable (like the old app) or the system stack. */
   fontFamily: 'inter' | 'system'
+  /** Reading-pane font for the markdown preview. */
+  readingFont: 'system' | 'serif' | 'monospace'
   /** Soft-wraps long lines in the editor. */
   wordWrap: boolean
   sidebarSide: 'left' | 'right'
+  /** Rebindable keyboard shortcuts. */
+  shortcuts: Shortcuts
 }
 
 const SETTINGS_KEY = 'bfv-settings'
+/** v1 was the flat Settings object; v2 wraps it with the workspace bits. */
+const SETTINGS_VERSION = 2
+
 const defaultSettings: Settings = {
   theme: 'system',
   fontSize: 14,
   zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
   fontFamily: 'inter',
-  wordWrap: false,
+  readingFont: 'system',
+  wordWrap: true,
   sidebarSide: 'left',
+  shortcuts: { ...DEFAULT_SHORTCUTS },
 }
 
-function readSettings(): Settings {
+/** What bfv-settings holds: settings plus the small persisted workspace bits. */
+type PersistedSettings = {
+  version: number
+  settings: Settings
+  lspEnabled: boolean
+  sidebarOpen: boolean
+  fileZooms: Record<string, number>
+}
+
+type RestoredSettings = Omit<PersistedSettings, 'version'>
+
+/** Fill missing fields from defaults and clamp values an old blob may hold. */
+function mergeSettings(raw?: Partial<Settings>): Settings {
+  const merged: Settings = {
+    ...defaultSettings,
+    ...raw,
+    shortcuts: { ...DEFAULT_SHORTCUTS, ...raw?.shortcuts },
+  }
+  const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback)
+  merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
+  merged.zoom = clampAppZoom(finite(merged.zoom, defaultSettings.zoom))
+  merged.sidebarWidth = clamp(finite(merged.sidebarWidth, defaultSettings.sidebarWidth), SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max)
+  return merged
+}
+
+function readSettings(): RestoredSettings {
+  const fallback: RestoredSettings = { settings: mergeSettings(), lspEnabled: true, sidebarOpen: true, fileZooms: {} }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
-    return raw ? { ...defaultSettings, ...(JSON.parse(raw) as Partial<Settings>) } : defaultSettings
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (typeof parsed.settings !== 'object' || parsed.settings === null) {
+      // v1 stored the flat Settings object; the new fields take their defaults.
+      return { ...fallback, settings: mergeSettings(parsed as Partial<Settings>) }
+    }
+    const blob = parsed as unknown as Partial<PersistedSettings>
+    return {
+      settings: mergeSettings(blob.settings),
+      lspEnabled: blob.lspEnabled ?? true,
+      sidebarOpen: blob.sidebarOpen ?? true,
+      fileZooms: blob.fileZooms ?? {},
+    }
   } catch {
-    return defaultSettings
+    return fallback
   }
 }
+
+const restored = readSettings()
 
 const api = new Api(takeToken())
 
@@ -78,15 +134,42 @@ const [state, setState] = createStore<State>({
   entries: {},
   expanded: { '': true },
   tabs: [],
+  fileZooms: restored.fileZooms,
   active: null,
   status: '',
   searchResults: [],
   rootPath: '',
-  lspEnabled: true,
+  lspEnabled: restored.lspEnabled,
   settingsOpen: false,
-  settings: readSettings(),
+  settings: restored.settings,
   cursor: { line: 1, col: 1 },
-  sidebarOpen: true,
+  sidebarOpen: restored.sidebarOpen,
+})
+
+/** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
+function writeSettings(): void {
+  try {
+    const blob: PersistedSettings = {
+      version: SETTINGS_VERSION,
+      settings: state.settings,
+      lspEnabled: state.lspEnabled,
+      sidebarOpen: state.sidebarOpen,
+      fileZooms: state.fileZooms,
+    }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(blob))
+  } catch {
+    // storage unavailable: settings just won't persist
+  }
+}
+
+// The settings region persists itself. Event handlers are batched, so an
+// effect (which runs after the batch applies) is the only place that always
+// sees the final values.
+createRoot(() => {
+  createEffect(
+    () => JSON.stringify([state.settings, state.lspEnabled, state.sidebarOpen, state.fileZooms]),
+    () => writeSettings(),
+  )
 })
 
 let searchAbort: AbortController | undefined
@@ -159,17 +242,26 @@ export const actions = {
     })
   },
 
+  /** Rebinds one shortcut. The persistence effect writes it after the batch. */
+  setShortcut(action: ShortcutAction, keys: string): void {
+    setState((s) => {
+      s.settings.shortcuts[action] = keys
+    })
+  },
+
+  resetShortcut(action: ShortcutAction): void {
+    actions.setShortcut(action, DEFAULT_SHORTCUTS[action])
+  },
+
+  /** Snapshots the settings region to localStorage. */
   persistSettings(): void {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings))
-    } catch {
-      // storage unavailable: settings just won't persist
-    }
+    writeSettings()
   },
 
   resetSettings(): void {
     setState((s) => {
       Object.assign(s.settings, defaultSettings)
+      s.settings.shortcuts = { ...DEFAULT_SHORTCUTS }
     })
   },
 
@@ -208,7 +300,7 @@ export const actions = {
         const doc = await api.read(path)
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: DEFAULT_FILE_ZOOM })
+          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
         })
       } catch {
         // deleted since the last session
@@ -245,7 +337,7 @@ export const actions = {
     try {
       const doc = await api.read(path)
       setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: DEFAULT_FILE_ZOOM })
+        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: s.fileZooms[path] ?? DEFAULT_FILE_ZOOM })
         s.active = path
       })
     } catch (err) {
@@ -301,16 +393,37 @@ export const actions = {
     if (tab) patchTab(path, { mode: tab.mode === 'preview' ? 'edit' : 'preview' })
   },
 
-  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset). */
+  /** Per-file zoom: Alt+plus, Alt+minus and Alt+0 (reset), clamped to FILE_ZOOM. */
   zoomTab(path: string, delta: number): void {
     const tab = tabOf(path)
     if (!tab) return
     const zoom = clampFileZoom(tab.zoom + delta)
     patchTab(path, { zoom })
+    setState((s) => {
+      s.fileZooms[path] = zoom
+    })
   },
 
   setTabZoom(path: string, zoom: number): void {
-    if (tabOf(path)) patchTab(path, { zoom: clampFileZoom(zoom) })
+    if (!tabOf(path)) return
+    const clamped = clampFileZoom(zoom)
+    patchTab(path, { zoom: clamped })
+    setState((s) => {
+      s.fileZooms[path] = clamped
+    })
+  },
+
+  /** App zoom: Ctrl+plus, Ctrl+minus and Ctrl+0, clamped to APP_ZOOM. */
+  bumpAppZoom(delta: number): void {
+    setState((s) => {
+      s.settings.zoom = clampAppZoom(s.settings.zoom + delta)
+    })
+  },
+
+  resetAppZoom(): void {
+    setState((s) => {
+      s.settings.zoom = 1
+    })
   },
 
   /** Discards local edits and takes the on-disk version. */

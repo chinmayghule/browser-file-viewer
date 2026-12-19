@@ -368,6 +368,24 @@ export const actions = {
     }
   },
 
+  /** Re-lists every directory loaded so far (the sidebar's reload button). */
+  async reloadProject(): Promise<void> {
+    const dirs = Object.keys(state.entries)
+    for (const dir of dirs) {
+      try {
+        const entries = await api.list(dir)
+        setState((s) => {
+          s.entries[dir] = entries
+        })
+      } catch {
+        setState((s) => {
+          delete s.entries[dir]
+        })
+      }
+    }
+    update({ status: dirs.length > 1 ? `reloaded ${dirs.length} folders` : 'reloaded project' })
+  },
+
   async toggleDir(path: string): Promise<void> {
     const open = !state.expanded[path]
     setState((s) => {

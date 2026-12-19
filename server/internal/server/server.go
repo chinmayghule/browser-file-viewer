@@ -86,6 +86,7 @@ func New(root *fsops.Root, token string) (*Server, error) {
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
 	s.mux.HandleFunc("GET /api/browse", s.handleBrowse)
 	s.mux.HandleFunc("POST /api/root", s.handleRoot)
+	s.mux.HandleFunc("DELETE /api/root", s.handleCloseRoot)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
 	s.mux.HandleFunc("GET /ws/lsp", s.handleLSPWS)
 	s.mux.Handle("/", assets.Handler())

@@ -96,6 +96,11 @@ export class Api {
     return res.json()
   }
 
+  /** Releases the server's project root; the UI goes home. */
+  async closeRoot(): Promise<void> {
+    await this.request('/api/root', { method: 'DELETE' })
+  }
+
   /** Absolute WebSocket URL for a server endpoint, with the token. */
   wsURL(path: string, params: Record<string, string> = {}): string {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'

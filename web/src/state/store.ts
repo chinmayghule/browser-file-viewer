@@ -416,9 +416,26 @@ export const actions = {
     }
   },
 
+  /** Closes the project: saves its session, then drops every per-root piece. */
+  async closeProject(): Promise<void> {
+    if (!state.rootPath) return
+    actions.persistSession()
+    try {
+      await api.closeRoot()
+    } catch (err) {
+      update({ status: `close failed: ${(err as Error).message}` })
+      return
+    }
+    resetRoot()
+  },
+
   /** A root event from the server: it is authoritative over local state. */
   handleRootEvent(root: string): void {
-    if (!root || root === state.rootPath) return
+    if (root === state.rootPath) return
+    if (!root) {
+      resetRoot()
+      return
+    }
     void applyRoot(root)
   },
 
@@ -898,6 +915,16 @@ function clearRootState(s: State): void {
   s.lastDelete = null
   s.cursor.line = 1
   s.cursor.col = 1
+}
+
+/** Drops the root itself: the home screen shows until a folder is opened. */
+function resetRoot(): void {
+  rootGeneration++
+  setState((s) => {
+    clearRootState(s)
+    s.rootPath = ''
+    s.homeOpen = false
+  })
 }
 
 /**

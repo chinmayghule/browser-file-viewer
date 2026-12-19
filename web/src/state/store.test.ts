@@ -450,6 +450,56 @@ describe('per-root sessions', () => {
   })
 })
 
+describe('closeProject', () => {
+  it('saves the session and clears every per-root piece', async () => {
+    const { actions, api, store } = await freshStore()
+    vi.spyOn(api, 'closeRoot').mockResolvedValue(undefined)
+    await actions.switchRoot('/work/alpha')
+    await actions.loadDir('')
+    await actions.openFile('a.ts')
+    actions.selectEntry('a.ts')
+    await actions.toggleDir('src')
+
+    await actions.closeProject()
+
+    expect(api.closeRoot).toHaveBeenCalled()
+    expect(store.rootPath).toBe('')
+    expect(store.entries).toEqual({})
+    expect(Object.keys(store.expanded)).toEqual([''])
+    expect(store.tabs).toEqual([])
+    expect(store.active).toBeNull()
+    expect(store.selected).toEqual([])
+    expect(store.searchResults).toEqual([])
+    // The closed project's tabs are remembered for the next open.
+    const sessions = JSON.parse(localStorage.getItem('bfv-sessions') ?? '{}')
+    expect(sessions['/work/alpha'].tabs).toEqual([{ path: 'a.ts', mode: 'edit' }])
+    expect(sessions['/work/alpha'].expanded).toEqual(['', 'src'])
+  })
+
+  it('stays put when the server refuses to close', async () => {
+    const { actions, api, store } = await freshStore()
+    vi.spyOn(api, 'closeRoot').mockRejectedValue(new Error('boom'))
+    await actions.switchRoot('/work/alpha')
+
+    await actions.closeProject()
+
+    expect(store.rootPath).toBe('/work/alpha')
+    expect(store.status).toContain('boom')
+  })
+
+  it('resets when the server reports the root closed over the socket', async () => {
+    const { actions, store } = await freshStore()
+    await actions.switchRoot('/work/alpha')
+    await actions.openFile('a.ts')
+
+    actions.handleRootEvent('')
+
+    expect(store.rootPath).toBe('')
+    expect(store.tabs).toEqual([])
+    expect(store.active).toBeNull()
+  })
+})
+
 describe('recents', () => {
   it('records opened folders most-recent-first, deduped and capped', async () => {
     const { actions, store } = await freshStore()

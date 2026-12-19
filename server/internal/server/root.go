@@ -91,6 +91,28 @@ func (s *Server) SetRoot(dir string) (string, error) {
 	return root.Path(), nil
 }
 
+// CloseRoot releases the active project root: its watcher, language servers
+// and the confined root itself. Clients are told and show the home screen until
+// another folder is opened.
+func (s *Server) CloseRoot() {
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+	if s.closed {
+		return
+	}
+	s.mu.Lock()
+	w, mgr := s.watcher, s.lsp
+	s.root, s.trash, s.watcher, s.lsp = nil, nil, nil, nil
+	s.mu.Unlock()
+	if w != nil {
+		_ = w.Close()
+	}
+	if mgr != nil {
+		mgr.Close()
+	}
+	s.broadcastRoot("")
+}
+
 // lspManager returns the manager for the current root, or nil when none is open.
 func (s *Server) lspManager() *lsp.Manager {
 	s.mu.RLock()
@@ -154,6 +176,12 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"root": root})
+}
+
+// handleCloseRoot releases the active project root (the UI goes home).
+func (s *Server) handleCloseRoot(w http.ResponseWriter, _ *http.Request) {
+	s.CloseRoot()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // browseEntry is one subdirectory in a browse listing.

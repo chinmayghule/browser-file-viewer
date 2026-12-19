@@ -21,6 +21,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export default function App() {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   const [schemeDark, setSchemeDark] = createSignal(media.matches)
+  /** True while the sidebar edge is dragged: the width must not animate then. */
+  const [resizing, setResizing] = createSignal(false)
 
   createEffect(
     () => true,
@@ -138,6 +140,7 @@ export default function App() {
   /** Drag the sidebar edge to resize it; the width persists in settings. */
   const startResize = (e: PointerEvent) => {
     e.preventDefault()
+    setResizing(true)
     const startX = e.clientX
     const startWidth = store.settings.sidebarWidth
     const move = (ev: PointerEvent) => {
@@ -147,6 +150,7 @@ export default function App() {
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      setResizing(false)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -159,16 +163,26 @@ export default function App() {
             its per-tab states and every cached listing goes with it. */}
         <Show keyed when={store.rootPath} fallback={<Home />}>
           {(_root) => (
-            <div class={`grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()}`}>
+            <div
+              class={`app-shell grid h-full grid-rows-[1fr_auto] bg-background text-foreground ${columns()} ${
+                resizing() ? 'resizing' : ''
+              }`}
+            >
+              {/* Never `hidden`: the grid track animates to 0 and the pane clips
+                  its fixed-width content, so opening and closing are smooth. */}
               <aside
-                class={`relative row-span-2 flex min-h-0 flex-col bg-sidebar ${store.sidebarOpen ? '' : 'hidden'} ${
-                  sidebarRight() ? 'col-start-2 border-l border-border' : 'col-start-1 border-r border-border'
+                class={`sidebar-pane relative row-span-2 flex min-h-0 min-w-0 flex-col border-border bg-sidebar ${
+                  sidebarRight() ? 'col-start-2 border-l' : 'col-start-1 border-r'
                 }`}
+                data-closed={store.sidebarOpen ? undefined : true}
+                inert={!store.sidebarOpen}
               >
-                <Sidebar />
+                <div class="sidebar-pane-inner flex min-h-0 flex-col">
+                  <Sidebar />
+                </div>
                 <div
                   class={`absolute inset-y-0 z-10 w-1.5 cursor-col-resize hover:bg-[var(--highlight)]/40 ${
-                    sidebarRight() ? '-left-1' : '-right-1'
+                    sidebarRight() ? 'left-0' : 'right-0'
                   }`}
                   onPointerDown={startResize}
                   aria-hidden="true"

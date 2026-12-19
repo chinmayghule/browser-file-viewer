@@ -63,6 +63,31 @@
   }
 }
 
+/* Sidebar show/hide: the grid track animates while the pane clips its
+   fixed-width content, so the tree never reflows mid-animation. */
+.app-shell {
+  transition: grid-template-columns var(--motion-duration) var(--motion-ease);
+}
+
+/* Dragging the edge must track the pointer, not lag behind it. */
+.app-shell.resizing {
+  transition: none;
+}
+
+.sidebar-pane {
+  overflow: hidden;
+}
+
+/* Visibility flips only after the collapse finishes (at once on open); it
+   also keeps the clipped tree out of the accessibility tree and of tests. */
+.sidebar-pane[data-closed] {
+  visibility: hidden;
+  transition: visibility 0s var(--motion-duration);
+}
+
+.sidebar-pane-inner {
+  width: var(--sidebar-width);
+}
 
 @layer base {
   * {

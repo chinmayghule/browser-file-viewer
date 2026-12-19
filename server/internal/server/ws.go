@@ -72,7 +72,15 @@ func (s *Server) handleLSPWS(w http.ResponseWriter, r *http.Request) {
 	c.SetReadLimit(maxWSMessage)
 	ctx := r.Context()
 
-	proc, err := s.lsp.Get(r.URL.Query().Get("lang"))
+	mgr := s.lspManager()
+	if mgr == nil {
+		wctx, cancel := context.WithTimeout(ctx, writeTimeout)
+		_ = c.Write(wctx, websocket.MessageText, []byte(`{"error":"no project root open"}`))
+		cancel()
+		_ = c.Close(websocket.StatusUnsupportedData, errNoRoot.Error())
+		return
+	}
+	proc, err := mgr.Get(r.URL.Query().Get("lang"))
 	if err != nil {
 		wctx, cancel := context.WithTimeout(ctx, writeTimeout)
 		_ = c.Write(wctx, websocket.MessageText, []byte(fmt.Sprintf(`{"error":%q}`, err.Error())))

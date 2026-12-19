@@ -14,10 +14,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/assets"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/fsops"
 	"github.com/chinmayghule/browser-file-viewer/server/internal/lsp"
+	"github.com/chinmayghule/browser-file-viewer/server/internal/watch"
 )
 
 // TokenHeader is the header the web app uses to authenticate.
@@ -42,23 +44,30 @@ func NewToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Server is the HTTP API for one project root.
+// Server is the HTTP API for one switchable project root.
 type Server struct {
-	root  *fsops.Root
 	token string
 	mux   *http.ServeMux
 	hub   *Hub
-	lsp   *lsp.Manager
+
+	// switchMu serializes root switches so clients see root events in order;
+	// it also guards closed.
+	switchMu sync.Mutex
+	closed   bool
+	// mu guards the mutable root, its watcher and the LSP manager.
+	mu      sync.RWMutex
+	root    *fsops.Root
+	watcher *watch.Watcher
+	lsp     *lsp.Manager
 }
 
-// New builds the API for root, authenticated by token.
-func New(root *fsops.Root, token string) *Server {
+// New builds the API for root, authenticated by token. A nil root starts with
+// no project open: the UI picks one through POST /api/root.
+func New(root *fsops.Root, token string) (*Server, error) {
 	s := &Server{
-		root:  root,
 		token: token,
 		mux:   http.NewServeMux(),
 		hub:   NewHub(),
-		lsp:   lsp.NewManager(root.Path()),
 	}
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
@@ -67,17 +76,21 @@ func New(root *fsops.Root, token string) *Server {
 	s.mux.HandleFunc("GET /api/raw", s.handleRaw)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
+	s.mux.HandleFunc("GET /api/browse", s.handleBrowse)
+	s.mux.HandleFunc("POST /api/root", s.handleRoot)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
 	s.mux.HandleFunc("GET /ws/lsp", s.handleLSPWS)
 	s.mux.Handle("/", assets.Handler())
-	return s
+	if root != nil {
+		if err := s.installRoot(root); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Hub returns the WebSocket fan-out hub (watcher and LSP feed it).
 func (s *Server) Hub() *Hub { return s.hub }
-
-// Close stops background processes owned by the server.
-func (s *Server) Close() { s.lsp.Close() }
 
 // Handler returns the secured HTTP handler.
 func (s *Server) Handler() http.Handler {
@@ -141,14 +154,39 @@ func IsLoopbackHost(host string) bool {
 	return false
 }
 
+// currentRoot returns the active root, or nil when no project is open.
+func (s *Server) currentRoot() *fsops.Root {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.root
+}
+
+// fsRoot returns the active root or writes the no-root error and returns nil.
+func (s *Server) fsRoot(w http.ResponseWriter) *fsops.Root {
+	root := s.currentRoot()
+	if root == nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": errNoRoot.Error()})
+		return nil
+	}
+	return root
+}
+
 // handleInfo reports the project root so clients can build file URIs.
 func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
-	root := s.root.Path()
-	writeJSON(w, http.StatusOK, map[string]string{"root": root, "name": filepath.Base(root)})
+	path, name := "", ""
+	if root := s.currentRoot(); root != nil {
+		path = root.Path()
+		name = filepath.Base(path)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"root": path, "name": name})
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.root.List(r.URL.Query().Get("path"))
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
+	entries, err := root.List(r.URL.Query().Get("path"))
 	if err != nil {
 		s.fsError(w, err)
 		return
@@ -157,7 +195,11 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
-	data, err := s.root.Read(r.URL.Query().Get("path"))
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
+	data, err := root.Read(r.URL.Query().Get("path"))
 	if err != nil {
 		s.fsError(w, err)
 		return
@@ -170,12 +212,16 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 // handleRaw streams a file with Range support for images, PDFs and files too
 // large or too binary for the editor endpoint.
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
 	path := r.URL.Query().Get("path")
 	if path == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing path"})
 		return
 	}
-	f, info, err := s.root.Open(path)
+	f, info, err := root.Open(path)
 	if err != nil {
 		s.fsError(w, err)
 		return
@@ -203,6 +249,10 @@ func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
 	body := http.MaxBytesReader(w, r.Body, fsops.MaxEditorFile)
 	data, err := io.ReadAll(body)
 	if err != nil {
@@ -214,7 +264,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.root.Save(r.URL.Query().Get("path"), data); err != nil {
+	if err := root.Save(r.URL.Query().Get("path"), data); err != nil {
 		s.fsError(w, err)
 		return
 	}
@@ -224,13 +274,17 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 // handleMove renames or relocates a file or directory. A rename is a move
 // whose target shares the source's parent directory.
 func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
 	from := r.URL.Query().Get("from")
 	to := r.URL.Query().Get("to")
 	if from == "" || to == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing from or to"})
 		return
 	}
-	if err := s.root.Move(from, to); err != nil {
+	if err := root.Move(from, to); err != nil {
 		s.fsError(w, err)
 		return
 	}
@@ -239,6 +293,10 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 
 // handleSearch streams matches as newline-delimited JSON.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	root := s.fsRoot(w)
+	if root == nil {
+		return
+	}
 	q := r.URL.Query().Get("q")
 	if q == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing q"})
@@ -249,7 +307,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
 	enc := json.NewEncoder(w)
-	err := s.root.Search(r.Context(), r.URL.Query().Get("path"), q, maxSearchResults, func(m fsops.Match) error {
+	err := root.Search(r.Context(), r.URL.Query().Get("path"), q, maxSearchResults, func(m fsops.Match) error {
 		if err := enc.Encode(m); err != nil {
 			return err
 		}

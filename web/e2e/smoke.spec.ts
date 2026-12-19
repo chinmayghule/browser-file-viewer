@@ -279,3 +279,87 @@ test('closes a tab with the middle mouse button', async ({ page }) => {
   await expect(hello).toHaveCount(0)
   await expect(page.getByRole('tab', { name: /README\.md/ })).toBeVisible()
 })
+
+test.describe('narrow viewport', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  const tree = (page: import('@playwright/test').Page) => page.getByRole('tree', { name: 'Project files' })
+
+  test('turns the sidebar into a drawer over a full-width editor', async ({ page }) => {
+    await page.goto(url)
+    // The docked sidebar is hidden under md even though it was open on desktop.
+    await expect(tree(page)).toBeHidden()
+    const tabs = await page.getByRole('tablist').boundingBox()
+    expect(Math.round((tabs?.x ?? 0) + (tabs?.width ?? 0))).toBe(375)
+    // The status bar drops the non-essential readouts at this width.
+    await expect(page.getByTitle('App zoom (Ctrl +/-)')).toBeHidden()
+
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+    await expect(tree(page)).toBeVisible()
+    const drawer = await page.locator('aside').boundingBox()
+    expect(drawer?.x).toBe(0)
+    expect(drawer?.width ?? 999).toBeLessThanOrEqual(375 * 0.85)
+
+    // Opening a file closes the drawer and reveals the tab.
+    await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+    await expect(tree(page)).toBeHidden()
+    await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible()
+
+    // Ctrl+B reopens it; Escape closes it.
+    await page.keyboard.press('Control+b')
+    await expect(tree(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tree(page)).toBeHidden()
+  })
+
+  test('draws the drawer from the right when the sidebar is on the right', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'bfv-settings',
+        JSON.stringify({ version: 2, settings: { sidebarSide: 'right' }, lspEnabled: false, sidebarOpen: true, fileZooms: {} }),
+      )
+    })
+    await page.goto(url)
+    const tabs = await page.getByRole('tablist').boundingBox()
+    expect(tabs?.x ?? 999).toBeLessThan(40)
+
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+    await expect(tree(page)).toBeVisible()
+    const drawer = await page.locator('aside').boundingBox()
+    expect(Math.round((drawer?.x ?? 0) + (drawer?.width ?? 0))).toBe(375)
+  })
+
+  test('scrolls the tab strip when the tabs overflow', async ({ page }) => {
+    await page.goto(url)
+    for (const name of ['hello.ts', 'README.md', 'big.md', 'rename-me.ts']) {
+      await page.keyboard.press('Control+b')
+      await page.getByRole('treeitem', { name: new RegExp(name.replace('.', '\\.')) }).click()
+    }
+    await expect(page.getByRole('button', { name: 'Scroll tabs right' })).toBeVisible()
+    const overflow = await page
+      .getByRole('tablist')
+      .evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(overflow).toBe(true)
+  })
+
+  test('fits the dialogs in the viewport', async ({ page }) => {
+    await page.goto(url)
+    await page.keyboard.press('Control+,')
+    const settings = page.getByRole('dialog')
+    await expect(settings).toBeVisible()
+    let box = await settings.boundingBox()
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(8)
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(367)
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+
+    await page.keyboard.press('Control+b')
+    await page.getByRole('button', { name: 'Home' }).click()
+    await page.getByRole('button', { name: 'Open folder' }).click()
+    const picker = page.getByRole('dialog')
+    await expect(picker).toBeVisible()
+    box = await picker.boundingBox()
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(8)
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(367)
+  })
+})

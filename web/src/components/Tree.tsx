@@ -12,6 +12,10 @@ const PATH_MIME = 'application/x-bfv-path'
 
 type Row = { entry: Entry; depth: number }
 
+/** True when a row would render identically, so its DOM can be kept. */
+const sameEntry = (a: Entry, b: Entry) =>
+  a.name === b.name && a.dir === b.dir && a.size === b.size && a.mtime === b.mtime
+
 type PendingMove = { from: string; to: string; rename: boolean }
 
 function visibleRows(entries: Record<string, Entry[]>, expanded: Record<string, boolean>): Row[] {
@@ -164,14 +168,16 @@ export function Tree() {
   const [pending, setPending] = createSignal<PendingMove | null>(null)
 
   // Reuse Row objects for unchanged entries: <For> keys by identity, so an
-  // expansion must not remount (and blur) the rows that stayed.
+  // expansion or a watcher refresh must not remount (and blur) the rows that
+  // stayed. Entry identity alone is not enough - a re-listing builds new
+  // entry objects - so compare what the row actually shows.
   let previousRows: Row[] = []
   const rows = createMemo(() => {
     const next = visibleRows(store.entries, store.expanded)
     const before = new Map(previousRows.map((r) => [r.entry.path, r]))
     const stable = next.map((r) => {
       const old = before.get(r.entry.path)
-      return old && old.entry === r.entry && old.depth === r.depth ? old : r
+      return old && old.depth === r.depth && sameEntry(old.entry, r.entry) ? old : r
     })
     previousRows = stable
     return stable

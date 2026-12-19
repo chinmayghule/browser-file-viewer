@@ -23,6 +23,10 @@ test.beforeAll(async () => {
   )
   // Over the 1MB guard: rendered as escaped plain text.
   fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
+  fs.writeFileSync(
+    path.join(project, 'mermaid.md'),
+    '# Mermaid\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|Yes| C[End]\n```\n',
+  )
   fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
@@ -119,6 +123,16 @@ test('renders the markdown preview', async ({ page }) => {
   await page.getByRole('treeitem', { name: /README\.md/ }).click()
   await expect(page.getByRole('heading', { name: 'Smoke' })).toBeVisible()
   await expect(page.getByText('Some markdown.')).toBeVisible()
+})
+
+test('renders a mermaid fence as an SVG diagram', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /mermaid\.md/ }).click()
+
+  const holder = page.locator('.mermaid-holder')
+  // The lazy mermaid chunk is large: Firefox can take several seconds cold.
+  await expect(holder.locator('svg')).toBeVisible({ timeout: 15_000 })
+  await expect(holder).not.toHaveClass(/mermaid-error/)
 })
 
 test('zooms the preview and the editor from the viewer header', async ({ page }) => {

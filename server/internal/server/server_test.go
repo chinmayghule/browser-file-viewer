@@ -625,6 +625,8 @@ func TestNoRoot(t *testing.T) {
 		{"GET", "/api/file?path=a.txt", ""},
 		{"PUT", "/api/file?path=a.txt", "x"},
 		{"POST", "/api/move?from=a&to=b", ""},
+		{"POST", "/api/delete", `{"paths":["a"]}`},
+		{"POST", "/api/restore", `{"trash":["b/a"]}`},
 		{"GET", "/api/raw?path=a.txt", ""},
 		{"GET", "/api/search?q=x", ""},
 	}

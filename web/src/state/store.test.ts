@@ -481,6 +481,93 @@ describe('recents', () => {
   })
 })
 
+describe('delete and undo', () => {
+  const listing: Record<string, { name: string; path: string; dir: boolean; mtime: number }[]> = {
+    '': [
+      { name: 'src', path: 'src', dir: true, mtime: 1 },
+      { name: 'b.ts', path: 'b.ts', dir: false, mtime: 1 },
+    ],
+    src: [{ name: 'a.ts', path: 'src/a.ts', dir: false, mtime: 1 }],
+  }
+
+  /** A fresh store with the root and src loaded and two files open. */
+  async function loaded() {
+    const mod = await freshStore()
+    vi.mocked(mod.api.list).mockImplementation(async (path: string) => listing[path] ?? [])
+    await mod.actions.loadDir('')
+    await mod.actions.loadDir('src')
+    await mod.actions.openFile('src/a.ts')
+    await mod.actions.openFile('b.ts')
+    return mod
+  }
+
+  it('collapses nested paths, closes what was deleted and keeps an undo batch', async () => {
+    const { actions, api, store } = await loaded()
+    vi.spyOn(api, 'delete').mockResolvedValue({
+      deleted: [
+        { path: 'b.ts', trash: 'batch/b.ts' },
+        { path: 'src', trash: 'batch/src' },
+      ],
+      failed: [],
+    })
+    actions.selectEntry('src')
+    actions.selectEntry('b.ts', 'toggle')
+
+    const ok = await actions.deleteEntries(['src', 'src/a.ts', 'b.ts'])
+
+    expect(ok).toBe(true)
+    // src/a.ts is inside src: only the top-level paths are sent.
+    expect(api.delete).toHaveBeenCalledWith(['b.ts', 'src'], false)
+    expect(store.entries['src']).toBeUndefined()
+    expect(store.entries['']).toEqual([])
+    expect(store.tabs).toHaveLength(0)
+    expect(store.active).toBeNull()
+    expect(store.selected).toEqual([])
+    expect(store.lastDelete?.items.map((i) => i.trash)).toEqual(['batch/b.ts', 'batch/src'])
+  })
+
+  it('undo restores from the trash and reloads the folder', async () => {
+    const { actions, api, store } = await loaded()
+    vi.spyOn(api, 'delete').mockResolvedValue({ deleted: [{ path: 'b.ts', trash: 'batch/b.ts' }], failed: [] })
+    await actions.deleteEntries(['b.ts'])
+    vi.mocked(api.list).mockClear()
+    vi.spyOn(api, 'restore').mockResolvedValue({ restored: [{ path: 'b.ts', trash: 'batch/b.ts' }], failed: [] })
+
+    await actions.undoDelete()
+
+    expect(api.restore).toHaveBeenCalledWith(['batch/b.ts'])
+    expect(api.list).toHaveBeenCalledWith('')
+    expect(store.lastDelete).toBeNull()
+    expect(store.status).toContain('restored 1')
+  })
+
+  it('permanent delete leaves nothing to undo', async () => {
+    const { actions, api, store } = await loaded()
+    vi.spyOn(api, 'delete').mockResolvedValue({ deleted: [{ path: 'b.ts' }], failed: [] })
+
+    await actions.deleteEntries(['b.ts'], true)
+
+    expect(api.delete).toHaveBeenCalledWith(['b.ts'], true)
+    expect(store.lastDelete).toBeNull()
+    expect(store.tabs.map((t) => t.path)).toEqual(['src/a.ts'])
+  })
+
+  it('reports partial failures and still applies what was deleted', async () => {
+    const { actions, api, store } = await loaded()
+    vi.spyOn(api, 'delete').mockResolvedValue({
+      deleted: [{ path: 'b.ts', trash: 'batch/b.ts' }],
+      failed: [{ path: 'src', error: 'permission denied' }],
+    })
+
+    const ok = await actions.deleteEntries(['b.ts', 'src'])
+
+    expect(ok).toBe(false)
+    expect(store.status).toContain('permission denied')
+    expect(store.lastDelete?.items).toHaveLength(1)
+    expect(store.tabs.map((t) => t.path)).toEqual(['src/a.ts'])
+  })
+})
+
 describe('moveEntry', () => {
   it('moves an entry from a folder back to the root', async () => {
     vi.mocked(api.list).mockImplementation(async (path: string) =>

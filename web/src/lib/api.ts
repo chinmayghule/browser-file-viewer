@@ -12,6 +12,19 @@ export type FsEvent = { path: string; op: string }
 
 export type Match = { path: string; line: number; text: string }
 
+/** One entry removed by a delete; trash is the token that restores it. */
+export type DeletedEntry = { path: string; trash?: string }
+
+export type DeleteReport = {
+  deleted: DeletedEntry[]
+  failed: { path: string; error: string }[]
+}
+
+export type RestoreReport = {
+  restored: { path: string; trash: string }[]
+  failed: { trash: string; error: string }[]
+}
+
 /** One subdirectory in a browse listing. */
 export type BrowseEntry = { name: string; path: string }
 
@@ -104,6 +117,26 @@ export class Api {
   /** Renames or moves one entry; `to` is the full destination path. */
   async move(from: string, to: string): Promise<void> {
     await this.request(`/api/move?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { method: 'POST' })
+  }
+
+  /** Deletes entries into the undoable trash, or from disk when permanent. */
+  async delete(paths: string[], permanent = false): Promise<DeleteReport> {
+    const res = await this.request('/api/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, permanent }),
+    })
+    return res.json()
+  }
+
+  /** Undoes deletes: tokens come from a delete report's trash field. */
+  async restore(trash: string[]): Promise<RestoreReport> {
+    const res = await this.request('/api/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trash }),
+    })
+    return res.json()
   }
 
   /** Streams search matches as they arrive from the server. */

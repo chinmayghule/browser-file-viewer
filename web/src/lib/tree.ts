@@ -22,3 +22,9 @@ export function flattenTree(
   walk('', 0)
   return rows
 }
+
+/** Drops nested paths: deleting a folder already deletes what is inside it. */
+export function topLevelPaths(paths: string[]): string[] {
+  const unique = [...new Set(paths.filter(Boolean))].sort()
+  return unique.filter((p) => !unique.some((other) => other !== p && p.startsWith(`${other}/`)))
+}

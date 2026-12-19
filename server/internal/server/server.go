@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/chinmayghule/browser-file-viewer/server/internal/assets"
@@ -33,6 +35,9 @@ const (
 	maxSearchResults = 1000
 	// sniffLen is the prefix http.DetectContentType inspects.
 	sniffLen = 512
+	// maxDeleteBody caps the JSON body of a delete request and the paths in it.
+	maxDeleteBody  = 1 << 20 // 1 MiB
+	maxDeletePaths = 1000
 )
 
 // NewToken returns a random per-session token (32 bytes, URL-safe base64).
@@ -54,9 +59,10 @@ type Server struct {
 	// it also guards closed.
 	switchMu sync.Mutex
 	closed   bool
-	// mu guards the mutable root, its watcher and the LSP manager.
+	// mu guards the mutable root, its trash, watcher and the LSP manager.
 	mu      sync.RWMutex
 	root    *fsops.Root
+	trash   *fsops.Trash
 	watcher *watch.Watcher
 	lsp     *lsp.Manager
 }
@@ -73,6 +79,8 @@ func New(root *fsops.Root, token string) (*Server, error) {
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
 	s.mux.HandleFunc("POST /api/move", s.handleMove)
+	s.mux.HandleFunc("POST /api/delete", s.handleDelete)
+	s.mux.HandleFunc("POST /api/restore", s.handleRestore)
 	s.mux.HandleFunc("GET /api/raw", s.handleRaw)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
@@ -163,12 +171,21 @@ func (s *Server) currentRoot() *fsops.Root {
 
 // fsRoot returns the active root or writes the no-root error and returns nil.
 func (s *Server) fsRoot(w http.ResponseWriter) *fsops.Root {
-	root := s.currentRoot()
+	root, _ := s.fsPair(w)
+	return root
+}
+
+// fsPair returns the active root and its trash under one lock, or writes the
+// no-root error and returns nil.
+func (s *Server) fsPair(w http.ResponseWriter) (*fsops.Root, *fsops.Trash) {
+	s.mu.RLock()
+	root, trash := s.root, s.trash
+	s.mu.RUnlock()
 	if root == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": errNoRoot.Error()})
-		return nil
+		return nil, nil
 	}
-	return root
+	return root, trash
 }
 
 // handleInfo reports the project root so clients can build file URIs.
@@ -291,6 +308,165 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deletedEntry is one path that left the project; trash is the token that
+// restores it (empty for a permanent delete).
+type deletedEntry struct {
+	Path  string `json:"path"`
+	Trash string `json:"trash,omitempty"`
+}
+
+// deleteFailure is one path a delete request could not remove.
+type deleteFailure struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// deleteReport answers a delete request: what went, and what did not and why.
+type deleteReport struct {
+	Deleted []deletedEntry  `json:"deleted"`
+	Failed  []deleteFailure `json:"failed"`
+}
+
+// handleDelete removes a list of files and directory trees. The body is
+// {"paths": ["a", "dir/b"], "permanent": false}; by default entries move to the
+// project trash and can be restored, permanent deletes them from disk. Paths
+// are confined, nested duplicates collapse and one failure does not stop the
+// rest.
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	root, trash := s.fsPair(w)
+	if root == nil {
+		return
+	}
+	var req struct {
+		Paths     []string `json:"paths"`
+		Permanent bool     `json:"permanent"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDeleteBody)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	if len(req.Paths) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing paths"})
+		return
+	}
+	if len(req.Paths) > maxDeletePaths {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "too many paths"})
+		return
+	}
+	paths := orderedPaths(req.Paths)
+	report := deleteReport{Deleted: []deletedEntry{}, Failed: []deleteFailure{}}
+	for _, p := range paths {
+		if req.Permanent {
+			if err := root.Delete(p); err != nil {
+				report.Failed = append(report.Failed, deleteFailure{Path: p, Error: err.Error()})
+			} else {
+				report.Deleted = append(report.Deleted, deletedEntry{Path: p})
+			}
+			continue
+		}
+		token, err := trash.Move(p)
+		if err != nil {
+			report.Failed = append(report.Failed, deleteFailure{Path: p, Error: err.Error()})
+		} else {
+			report.Deleted = append(report.Deleted, deletedEntry{Path: p, Trash: token})
+		}
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+// restoredEntry is one trashed path that came back.
+type restoredEntry struct {
+	Path  string `json:"path"`
+	Trash string `json:"trash"`
+}
+
+// restoreFailure is one trash token that could not be restored.
+type restoreFailure struct {
+	Trash string `json:"trash"`
+	Error string `json:"error"`
+}
+
+// restoreReport answers an undo request.
+type restoreReport struct {
+	Restored []restoredEntry  `json:"restored"`
+	Failed   []restoreFailure `json:"failed"`
+}
+
+// handleRestore undoes deletes: the body is {"trash": ["<batch>/<path>"]} with
+// tokens from a delete report. Tokens are confined to this project's trash and
+// targets to the project root; nothing is overwritten.
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	_, trash := s.fsPair(w)
+	if trash == nil {
+		return
+	}
+	var req struct {
+		Trash []string `json:"trash"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDeleteBody)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	if len(req.Trash) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing trash tokens"})
+		return
+	}
+	if len(req.Trash) > maxDeletePaths {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "too many paths"})
+		return
+	}
+	report := restoreReport{Restored: []restoredEntry{}, Failed: []restoreFailure{}}
+	for _, token := range undoTokens(req.Trash) {
+		path, err := trash.Restore(token)
+		if err != nil {
+			report.Failed = append(report.Failed, restoreFailure{Trash: token, Error: err.Error()})
+		} else {
+			report.Restored = append(report.Restored, restoredEntry{Path: path, Trash: token})
+		}
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+// orderedPaths dedupes paths and puts the deepest first, so deleting a child
+// before its parent keeps both requests honest when the caller listed both.
+func orderedPaths(values []string) []string {
+	paths := unique(values)
+	sort.SliceStable(paths, func(i, j int) bool {
+		return strings.Count(paths[i], "/") > strings.Count(paths[j], "/")
+	})
+	return paths
+}
+
+// originalPath is the project path inside a trash token ("<batch>/<path>").
+func originalPath(token string) string {
+	_, rel, _ := strings.Cut(token, "/")
+	return rel
+}
+
+// undoTokens dedupes trash tokens and puts the shallowest first: a parent
+// directory must be back before its children can go into it.
+func undoTokens(values []string) []string {
+	tokens := unique(values)
+	sort.SliceStable(tokens, func(i, j int) bool {
+		return strings.Count(originalPath(tokens[i]), "/") < strings.Count(originalPath(tokens[j]), "/")
+	})
+	return tokens
+}
+
+// unique drops duplicate strings, keeping the first occurrence.
+func unique(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := values[:0]
+	for _, v := range values {
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
 // handleSearch streams matches as newline-delimited JSON.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	root := s.fsRoot(w)
@@ -336,7 +512,8 @@ func (s *Server) fsError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, fsops.ErrMissingParent):
 		status = http.StatusNotFound
-	case errors.Is(err, fsops.ErrSelfMove), errors.Is(err, fsops.ErrRootMove):
+	case errors.Is(err, fsops.ErrSelfMove), errors.Is(err, fsops.ErrRootMove), errors.Is(err, fsops.ErrRootDelete),
+		errors.Is(err, fsops.ErrReserved):
 		status = http.StatusBadRequest
 	case errors.Is(err, os.ErrNotExist):
 		status = http.StatusNotFound

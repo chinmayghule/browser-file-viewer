@@ -266,6 +266,66 @@ func TestMoveRejectsUnsafeTargets(t *testing.T) {
 	}
 }
 
+func TestDeleteRemovesFilesAndTrees(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "a.txt", "a")
+	write(t, dir, "sub/inner.txt", "inner")
+	write(t, dir, "sub/deep/deeper.txt", "deeper")
+
+	if err := r.Delete("a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file still there: %v", err)
+	}
+
+	// A directory goes with everything under it.
+	if err := r.Delete("sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory still there: %v", err)
+	}
+}
+
+func TestDeleteRejectsUnsafeTargets(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "keep.txt", "keep")
+	outside := t.TempDir()
+	write(t, outside, "secret.txt", "secret")
+
+	cases := []struct {
+		name string
+		rel  string
+		want error
+	}{
+		{"project root", "", ErrRootDelete},
+		{"dot root", ".", ErrRootDelete},
+		{"escape", "../outside.txt", ErrEscape},
+		{"nul", "a\x00b", ErrEscape},
+		{"missing", "nope.txt", os.ErrNotExist},
+	}
+	for _, c := range cases {
+		if err := r.Delete(c.rel); !errors.Is(err, c.want) {
+			t.Errorf("%s: Delete(%q) = %v, want %v", c.name, c.rel, err, c.want)
+		}
+	}
+
+	// A symlink that leaves the root is refused, and its target survives.
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if err := r.Delete("link"); !errors.Is(err, ErrEscape) {
+		t.Fatalf("Delete(symlink escape) = %v, want ErrEscape", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "secret.txt")); err != nil {
+		t.Fatalf("outside target was touched: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); err != nil {
+		t.Fatalf("unrelated entry was touched: %v", err)
+	}
+}
+
 func TestSaveCreatesNewFileAndRejectsEscape(t *testing.T) {
 	r, dir := newTestRoot(t)
 	// The parent directory must exist: creating folders is a separate action.

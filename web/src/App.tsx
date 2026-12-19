@@ -237,6 +237,30 @@ export default function App() {
         </Show>
       </Show>
       <Settings />
+      <Show when={store.lastDelete}>
+        <div
+          class="fixed right-4 bottom-10 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="text-muted-foreground">Moved to trash</span>
+          <button
+            type="button"
+            class="cursor-pointer rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+            onClick={() => void actions.undoDelete()}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+            aria-label="Dismiss undo"
+            onClick={() => actions.dismissUndo()}
+          >
+            ×
+          </button>
+        </div>
+      </Show>
     </>
   )
 }

@@ -121,3 +121,37 @@ test('multi-selects with Ctrl and Shift and clears with Escape', async ({ page }
   await expect(selected).toHaveCount(0)
   await expect(page.getByRole('status')).toHaveCount(0)
 })
+
+test('deletes selected entries to the trash with undo, or permanently', async ({ page }) => {
+  await openProject(page)
+  const row = (p: string) => page.locator(`[data-tree-path="${p}"]`)
+
+  // Two rows selected with Ctrl, deleted together.
+  await row('README.md').click()
+  await row('.dockerignore').click({ modifiers: ['Control'] })
+  await row('README.md').press('Delete')
+
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('README.md')
+  await expect(dialog).toContainText('.dockerignore')
+  await dialog.getByRole('button', { name: 'Move to trash' }).click()
+
+  await expect(row('README.md')).toHaveCount(0)
+  await expect(row('.dockerignore')).toHaveCount(0)
+
+  // Undo brings both back from the trash.
+  const toast = page.getByRole('status').filter({ hasText: 'Moved to trash' })
+  await expect(toast).toBeVisible()
+  await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(row('README.md')).toBeVisible()
+  await expect(row('.dockerignore')).toBeVisible()
+
+  // A permanent delete is not undoable.
+  await row('README.md').click()
+  await row('README.md').press('Delete')
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click()
+
+  await expect(row('README.md')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to trash' })).toHaveCount(0)
+  expect(fs.existsSync(path.join(project, 'README.md'))).toBe(false)
+})

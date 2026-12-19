@@ -36,6 +36,7 @@ func (s *Server) installRoot(root *fsops.Root) error {
 		return err
 	}
 	s.root = root
+	s.trash = fsops.NewTrash(root)
 	s.watcher = w
 	s.lsp = lsp.NewManager(root.Path())
 	return nil
@@ -76,7 +77,7 @@ func (s *Server) SetRoot(dir string) (string, error) {
 
 	s.mu.Lock()
 	oldWatcher, oldLSP := s.watcher, s.lsp
-	s.root, s.watcher, s.lsp = root, w, mgr
+	s.root, s.trash, s.watcher, s.lsp = root, fsops.NewTrash(root), w, mgr
 	s.mu.Unlock()
 
 	if oldWatcher != nil {

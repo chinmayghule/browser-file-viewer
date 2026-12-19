@@ -2,7 +2,7 @@
 
 import { createEffect, createRoot, createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
-import { flattenTree } from '../lib/tree'
+import { flattenTree, topLevelPaths } from '../lib/tree'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
@@ -51,7 +51,12 @@ type State = {
   selected: string[]
   /** Where a Shift range starts: the last row selected without Shift. */
   selectionAnchor: string | null
+  /** The last trashable delete: what an Undo would restore. */
+  lastDelete: DeletedBatch | null
 }
+
+/** Entries moved to the trash by the last delete, with their restore tokens. */
+export type DeletedBatch = { items: { path: string; trash: string }[] }
 
 export type Settings = {
   theme: 'dark' | 'light' | 'system'
@@ -246,6 +251,7 @@ const [state, setState] = createStore<State>({
   sidebarOpen: restored.sidebarOpen,
   selected: [],
   selectionAnchor: null,
+  lastDelete: null,
 })
 
 /** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
@@ -342,6 +348,34 @@ function applyMove(from: string, to: string): void {
     if (s.active) s.active = remapPath(s.active, from, to)
     s.selected = s.selected.map((p) => remapPath(p, from, to))
     if (s.selectionAnchor) s.selectionAnchor = remapPath(s.selectionAnchor, from, to)
+  })
+}
+
+/**
+ * Applies entries removed from disk: listings, expanded dirs, tabs (the active
+ * one falls to a neighbor) and the selection go with them.
+ */
+function applyDelete(paths: string[]): void {
+  if (!paths.length) return
+  const gone = (p: string) => paths.some((d) => p === d || p.startsWith(`${d}/`))
+  setState((s) => {
+    for (const dir of Object.keys(s.entries)) {
+      if (dir && gone(dir)) {
+        delete s.entries[dir]
+        continue
+      }
+      s.entries[dir] = s.entries[dir].filter((e) => !gone(e.path))
+    }
+    for (const dir of Object.keys(s.expanded)) {
+      if (dir && gone(dir)) delete s.expanded[dir]
+    }
+    const activeIndex = s.tabs.findIndex((t) => t.path === s.active)
+    s.tabs = s.tabs.filter((t) => !gone(t.path))
+    if (s.active && gone(s.active)) {
+      s.active = (s.tabs[activeIndex] ?? s.tabs[activeIndex - 1])?.path ?? null
+    }
+    s.selected = s.selected.filter((p) => !gone(p))
+    if (s.selectionAnchor && gone(s.selectionAnchor)) s.selectionAnchor = null
   })
 }
 
@@ -495,21 +529,24 @@ export const actions = {
     }
   },
 
+  /** Re-lists one loaded directory, dropping it when it is gone. */
+  async reloadDir(dir: string): Promise<void> {
+    try {
+      const entries = await api.list(dir)
+      setState((s) => {
+        s.entries[dir] = entries
+      })
+    } catch {
+      setState((s) => {
+        delete s.entries[dir]
+      })
+    }
+  },
+
   /** Re-lists every directory loaded so far (the sidebar's reload button). */
   async reloadProject(): Promise<void> {
     const dirs = Object.keys(state.entries)
-    for (const dir of dirs) {
-      try {
-        const entries = await api.list(dir)
-        setState((s) => {
-          s.entries[dir] = entries
-        })
-      } catch {
-        setState((s) => {
-          delete s.entries[dir]
-        })
-      }
-    }
+    for (const dir of dirs) await actions.reloadDir(dir)
     update({ status: dirs.length > 1 ? `reloaded ${dirs.length} folders` : 'reloaded project' })
   },
 
@@ -582,6 +619,55 @@ export const actions = {
       update({ status: `move ${from} failed: ${(err as Error).message}` })
       return false
     }
+  },
+
+  /**
+   * Deletes entries - into the trash by default, so Undo can bring them back,
+   * or from disk when permanent - and closes everything they held.
+   */
+  async deleteEntries(paths: string[], permanent = false): Promise<boolean> {
+    const targets = topLevelPaths(paths)
+    if (!targets.length) return false
+    try {
+      const report = await api.delete(targets, permanent)
+      applyDelete(report.deleted.map((d) => d.path))
+      const trashed = report.deleted.filter((d): d is { path: string; trash: string } => !!d.trash)
+      const n = report.deleted.length
+      update({
+        lastDelete: !permanent && trashed.length ? { items: trashed } : null,
+        status: report.failed.length
+          ? `${permanent ? 'delete' : 'trash'} failed for ${report.failed.length} of ${targets.length}: ${report.failed[0].error}`
+          : `${permanent ? 'deleted' : 'moved to trash'}: ${n} item${n === 1 ? '' : 's'}`,
+      })
+      return report.failed.length === 0
+    } catch (err) {
+      update({ status: `delete failed: ${(err as Error).message}` })
+      return false
+    }
+  },
+
+  /** Restores the last delete from the trash and reloads its folders. */
+  async undoDelete(): Promise<void> {
+    const batch = state.lastDelete
+    if (!batch?.items.length) return
+    try {
+      const report = await api.restore(batch.items.map((i) => i.trash))
+      update({
+        lastDelete: null,
+        status: report.failed.length
+          ? `undo failed for ${report.failed.length}: ${report.failed[0].error}`
+          : `restored ${report.restored.length} item${report.restored.length === 1 ? '' : 's'}`,
+      })
+      for (const dir of new Set(report.restored.map((r) => parentOf(r.path)))) {
+        if (state.entries[dir]) await actions.reloadDir(dir)
+      }
+    } catch (err) {
+      update({ status: `undo failed: ${(err as Error).message}` })
+    }
+  },
+
+  dismissUndo(): void {
+    update({ lastDelete: null })
   },
 
   async openFile(path: string): Promise<void> {
@@ -735,18 +821,7 @@ export const actions = {
         // deleted or unreadable: keep the tab as is
       }
     }
-    for (const dir of dirs) {
-      try {
-        const entries = await api.list(dir)
-        setState((s) => {
-          s.entries[dir] = entries
-        })
-      } catch {
-        setState((s) => {
-          delete s.entries[dir]
-        })
-      }
-    }
+    for (const dir of dirs) await actions.reloadDir(dir)
   },
 
   /** Streams search results for query, canceling the previous stream. */
@@ -808,6 +883,24 @@ function recordRecent(root: string): void {
 }
 
 /**
+ * Clears every per-root piece of state inside a store draft. Settings, recents
+ * and per-file zooms are not per-root and stay.
+ */
+function clearRootState(s: State): void {
+  s.entries = {}
+  s.expanded = { '': true }
+  s.tabs = []
+  s.active = null
+  s.searchResults = []
+  s.status = ''
+  s.selected = []
+  s.selectionAnchor = null
+  s.lastDelete = null
+  s.cursor.line = 1
+  s.cursor.col = 1
+}
+
+/**
  * Applies a root the server reported: saves the old session, resets every
  * per-root piece of state, then loads the new root's tree and session.
  */
@@ -821,16 +914,7 @@ async function applyRoot(root: string): Promise<void> {
   actions.persistSession()
   applyingRoot = true
   setState((s) => {
-    s.entries = {}
-    s.expanded = { '': true }
-    s.tabs = []
-    s.active = null
-    s.searchResults = []
-    s.status = ''
-    s.selected = []
-    s.selectionAnchor = null
-    s.cursor.line = 1
-    s.cursor.col = 1
+    clearRootState(s)
     s.rootPath = root
     s.homeOpen = false
   })

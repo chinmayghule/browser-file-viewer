@@ -2,7 +2,7 @@
 export const APP_ZOOM = { min: 50, max: 200, step: 5 }
 export const FONT_SIZE = { min: 10, max: 32, step: 1 }
 export const SIDEBAR_WIDTH = { min: 180, max: 480, step: 10 }
-export const FILE_ZOOM = { min: 0.5, max: 3, step: 0.1 }
+export const FILE_ZOOM = { min: 0.5, max: 3, step: 0.05 }
 export const DEFAULT_FILE_ZOOM = 1
 
 export const FONT_STACKS = {

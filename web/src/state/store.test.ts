@@ -1,22 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { actions, api, isDirty, isMarkdown, store, type Tab } from './store'
+import { FILE_ZOOM } from '../lib/constants'
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts'
 
 // Tabs are only created through openFile, so the network client is stubbed.
 // The store is a module singleton: every test starts from no tabs.
 beforeEach(() => {
+  // Session writes are debounced with setTimeout; fake only that so tests can
+  // run the queued write deterministically and no timer leaks across tests.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.restoreAllMocks()
   for (const tab of [...store.tabs]) actions.closeTab(tab.path)
+  vi.clearAllTimers()
   actions.resetSettings()
   actions.setLspEnabled(true)
   if (!store.sidebarOpen) actions.toggleSidebar()
   for (const path of Object.keys(store.fileZooms)) delete store.fileZooms[path]
+  for (const path of Object.keys(store.expanded)) if (path) delete store.expanded[path]
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
   vi.spyOn(api, 'list').mockResolvedValue([])
   vi.spyOn(api, 'info').mockResolvedValue({ root: '/repo', name: 'repo' })
   vi.spyOn(api, 'move').mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 async function open(...paths: string[]): Promise<void> {
@@ -32,6 +43,8 @@ const tab = (doc: string, saved = doc): Tab => ({
   mode: 'edit',
   changedOnDisk: false,
   zoom: 1,
+  cursor: { line: 1, col: 1 },
+  scroll: 0,
 })
 
 describe('helpers', () => {
@@ -93,14 +106,48 @@ describe('closeTab', () => {
 })
 
 describe('zoomTab', () => {
-  it('steps by 0.1 and clamps to 0.5..3', async () => {
+  it('steps by 5% from an on-grid value', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.1)
-    expect(store.tabs[0].zoom).toBe(1.1)
-    actions.zoomTab('a.txt', 100)
-    expect(store.tabs[0].zoom).toBe(3)
-    actions.zoomTab('a.txt', -100)
-    expect(store.tabs[0].zoom).toBe(0.5)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05) // 100 -> 105
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.1) // 105 -> 110
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05) // 110 -> 105
+  })
+
+  it('snaps an off-grid value to the next step, never value + step', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 1.17) // 117, typed by hand
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.2) // 120, not 122
+    actions.setTabZoom('a.txt', 1.17)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.15) // 115
+  })
+
+  it('treats an on-grid 110 as 115 up and 105 down', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 1.1)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.15)
+    actions.setTabZoom('a.txt', 1.1)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(1.05)
+  })
+
+  it('clamps just below max and just above min onto the grid edges', async () => {
+    await open('a.txt')
+    actions.setTabZoom('a.txt', 2.98)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.max)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.max)
+    actions.setTabZoom('a.txt', 0.52)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.min)
+    actions.zoomTab('a.txt', -FILE_ZOOM.step)
+    expect(store.tabs[0].zoom).toBe(FILE_ZOOM.min)
   })
 
   it('ignores a path that is not open', async () => {
@@ -111,10 +158,10 @@ describe('zoomTab', () => {
 
   it('remembers a file zoom after the tab closes', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.2)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
     actions.closeTab('a.txt')
     await open('a.txt')
-    expect(store.tabs[0].zoom).toBe(1.2)
+    expect(store.tabs[0].zoom).toBe(1.05)
   })
 })
 
@@ -176,8 +223,8 @@ describe('persistSession', () => {
       '/repo': {
         root: '/repo',
         tabs: [
-          { path: 'notes.md', mode: 'preview' },
-          { path: 'main.go', mode: 'edit' },
+          { path: 'notes.md', mode: 'preview', cursor: { line: 1, col: 1 }, scroll: 0 },
+          { path: 'main.go', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 },
         ],
         active: 'main.go',
         expanded: ['', 'src'],
@@ -186,10 +233,49 @@ describe('persistSession', () => {
   })
 })
 
+describe('session persistence on change', () => {
+  const storedSession = () => JSON.parse(localStorage.getItem('bfv-sessions') ?? 'null')
+
+  it('writes the session when a tab opens', async () => {
+    await actions.loadInfo()
+    await open('a.txt')
+    vi.runAllTimers()
+
+    expect(storedSession()).toEqual({
+      '/repo': {
+        root: '/repo',
+        tabs: [{ path: 'a.txt', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 }],
+        active: 'a.txt',
+        expanded: [''],
+      },
+    })
+  })
+
+  it('writes the session when a tab closes', async () => {
+    await actions.loadInfo()
+    await open('a.txt', 'b.txt')
+    vi.runAllTimers()
+
+    actions.closeTab('a.txt')
+    vi.runAllTimers()
+
+    expect(storedSession()['/repo'].tabs).toEqual([{ path: 'b.txt', mode: 'edit', cursor: { line: 1, col: 1 }, scroll: 0 }])
+    expect(storedSession()['/repo'].active).toBe('b.txt')
+  })
+
+  it('writes the session when a directory expands', async () => {
+    await actions.loadInfo()
+    await actions.toggleDir('src')
+    vi.runAllTimers()
+
+    expect(storedSession()['/repo'].expanded).toEqual(['', 'src'])
+  })
+})
+
 describe('persistSettings', () => {
   it('writes a versioned blob with lsp, sidebar, file zooms and shortcuts', async () => {
     await open('a.txt')
-    actions.zoomTab('a.txt', 0.1)
+    actions.zoomTab('a.txt', FILE_ZOOM.step)
     actions.toggleSidebar()
     actions.setLspEnabled(false)
     actions.setShortcut('search', 'Ctrl+f')
@@ -203,7 +289,7 @@ describe('persistSettings', () => {
     expect(blob.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
     expect(blob.lspEnabled).toBe(false)
     expect(blob.sidebarOpen).toBe(false)
-    expect(blob.fileZooms).toEqual({ 'a.txt': 1.1 })
+    expect(blob.fileZooms).toEqual({ 'a.txt': 1.05 })
   })
 
   it('persists word wrap, reading font and theme changes through the settings effect', () => {
@@ -291,7 +377,7 @@ describe('renameEntry', () => {
   it('moves the entry, its tab, the active path and the zoom', async () => {
     await open('dir/a.ts', 'dir/b.ts')
     actions.activate('dir/a.ts')
-    actions.zoomTab('dir/a.ts', 0.5)
+    actions.zoomTab('dir/a.ts', FILE_ZOOM.step)
     await actions.loadDir('dir')
 
     await actions.renameEntry('dir/a.ts', 'renamed.ts')
@@ -299,7 +385,7 @@ describe('renameEntry', () => {
     expect(api.move).toHaveBeenCalledWith('dir/a.ts', 'dir/renamed.ts')
     expect(paths()).toEqual(['dir/renamed.ts', 'dir/b.ts'])
     expect(store.active).toBe('dir/renamed.ts')
-    expect(store.tabs[0].zoom).toBe(1.5)
+    expect(store.tabs[0].zoom).toBe(1.05)
     expect(store.tabs[0].doc).toBe('contents of dir/a.ts')
   })
 
@@ -379,6 +465,43 @@ describe('per-root sessions', () => {
     expect(keys).toContain('/work/s12')
     expect(keys).not.toContain('/work/s1')
     expect(keys).not.toContain('/work/s2')
+  })
+})
+
+describe('cursor and scroll in the session', () => {
+  it('saves each tab cursor and scroll and restores them on reopen', async () => {
+    await actions.loadInfo()
+    await open('a.txt', 'b.txt')
+    actions.activate('a.txt')
+    actions.setCursor(3, 7)
+    actions.setScroll('a.txt', 120)
+    actions.setScroll('b.txt', 40)
+    actions.persistSession()
+
+    const fresh = await freshStore()
+    vi.mocked(fresh.api.info).mockResolvedValue({ root: '/repo', name: 'repo' })
+    await fresh.actions.boot()
+
+    const restored = fresh.store.tabs.map((t) => ({ path: t.path, cursor: t.cursor, scroll: t.scroll }))
+    expect(restored).toEqual([
+      { path: 'a.txt', cursor: { line: 3, col: 7 }, scroll: 120 },
+      { path: 'b.txt', cursor: { line: 1, col: 1 }, scroll: 40 },
+    ])
+  })
+
+  it('loads blobs written before cursor and scroll were stored', async () => {
+    localStorage.setItem(
+      'bfv-sessions',
+      JSON.stringify({
+        '/repo': { root: '/repo', tabs: [{ path: 'old.ts', mode: 'edit' }], active: 'old.ts', expanded: [''] },
+      }),
+    )
+    const fresh = await freshStore()
+    vi.mocked(fresh.api.info).mockResolvedValue({ root: '/repo', name: 'repo' })
+
+    await fresh.actions.boot()
+
+    expect(fresh.store.tabs[0]).toMatchObject({ path: 'old.ts', cursor: { line: 1, col: 1 }, scroll: 0 })
   })
 })
 

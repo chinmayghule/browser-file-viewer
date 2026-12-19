@@ -81,10 +81,15 @@ export default function App() {
         if (hit('appZoomReset')) actions.resetAppZoom()
       }
       window.addEventListener('keydown', onKey)
+      // Cursor and scroll changes do not retrigger the session effect: flush
+      // them once when the page goes away, so a reload reopens at the caret.
+      const onPageHide = () => actions.persistSession()
+      window.addEventListener('pagehide', onPageHide)
       const stop = actions.watch()
       return () => {
         media.removeEventListener('change', onScheme)
         window.removeEventListener('keydown', onKey)
+        window.removeEventListener('pagehide', onPageHide)
         stop()
       }
     },
@@ -246,6 +251,7 @@ export default function App() {
                                   onChange={actions.setDoc}
                                   onSave={(p) => void actions.save(p)}
                                   onCursor={(line, col) => actions.setCursor(line, col)}
+                                  onScroll={(p, scroll) => actions.setScroll(p, scroll)}
                                 />
                               }
                             >

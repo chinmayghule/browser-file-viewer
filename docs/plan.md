@@ -120,3 +120,12 @@ new one reaches parity, then delete it.
 - 2026-12-19 NFR7 large-project check: a 35k-file project browses smoothly after
   restoring the full-height chain; DOM rows stay at 42 and the worst interaction
   measured 309 ms at 30,000 entries.
+- 2026-12-19 UI parity push (worktrees A-D): settings/shortcuts/persistence parity,
+  tree rename/move (server POST /api/move), colored file icons, viewer header with
+  zoom/reload/preview, markdown fidelity with theme-aware syntax highlighting,
+  tab-strip/sidebar/status-bar/empty-state chrome. A right-side sidebar grid bug
+  (main column dropped into an implicit row) was found and fixed. All merged to dev.
+- 2026-12-19 server root switching: `bfv` starts rootless, `POST /api/root` switches
+  the project at runtime and `GET /api/browse` lists directories for a picker.
+  In flight: the web home screen, folder picker, recents and per-root sessions
+  (parity-home worktree).

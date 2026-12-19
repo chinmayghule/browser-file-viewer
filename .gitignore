@@ -16,3 +16,6 @@ dist
 /bfv
 server/internal/assets/dist/*
 !server/internal/assets/dist/.gitkeep
+
+# Python bytecode (skill scripts)
+__pycache__/

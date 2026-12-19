@@ -178,6 +178,83 @@ func TestSaveIsAtomicAndPreservesMode(t *testing.T) {
 	}
 }
 
+func TestMoveRenamesAndRelocates(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "a.txt", "alpha")
+	write(t, dir, "sub/inner.txt", "inner")
+
+	if err := r.Move("a.txt", "b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old name still there: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "b.txt")); err != nil || string(data) != "alpha" {
+		t.Fatalf("renamed = %q, %v", data, err)
+	}
+
+	if err := r.Move("b.txt", "sub/moved.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "sub", "moved.txt")); err != nil || string(data) != "alpha" {
+		t.Fatalf("moved = %q, %v", data, err)
+	}
+
+	// A directory moves with everything under it.
+	if err := os.MkdirAll(filepath.Join(dir, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Move("sub", "nested/deep"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "nested", "deep", "inner.txt")); err != nil || string(data) != "inner" {
+		t.Fatalf("nested after dir move = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("moved dir still at the old path: %v", err)
+	}
+
+	// The same path is a no-op.
+	if err := r.Move("nested/deep", "nested/deep"); err != nil {
+		t.Fatalf("no-op move = %v", err)
+	}
+}
+
+func TestMoveRejectsUnsafeTargets(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "a.txt", "a")
+	write(t, dir, "existing.txt", "b")
+	write(t, dir, "d/x.txt", "x")
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+
+	cases := []struct {
+		name     string
+		from, to string
+		want     error
+	}{
+		{"escape source", "../outside.txt", "a.txt", ErrEscape},
+		{"escape target", "a.txt", "../outside.txt", ErrEscape},
+		{"nul", "a.txt", "b\x00.txt", ErrEscape},
+		{"target exists", "a.txt", "existing.txt", ErrExists},
+		{"missing parent", "a.txt", "nope/b.txt", ErrMissingParent},
+		{"missing source", "nope.txt", "b.txt", os.ErrNotExist},
+		{"project root", "", "b.txt", ErrRootMove},
+		{"into itself", "d", "d/sub", ErrSelfMove},
+		{"symlinked parent", "a.txt", "link/b.txt", ErrEscape},
+	}
+	for _, c := range cases {
+		if err := r.Move(c.from, c.to); !errors.Is(err, c.want) {
+			t.Errorf("%s: Move(%q, %q) = %v, want %v", c.name, c.from, c.to, err, c.want)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(data) != "a" {
+		t.Fatalf("failed moves changed the source: %q, %v", data, err)
+	}
+}
+
 func TestSaveCreatesNewFileAndRejectsEscape(t *testing.T) {
 	r, dir := newTestRoot(t)
 	// The parent directory must exist: creating folders is a separate action.

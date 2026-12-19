@@ -22,6 +22,14 @@ var (
 	ErrTooLarge = errors.New("file too large")
 	// ErrNotRegular is returned for directories, devices and other non-regular files.
 	ErrNotRegular = errors.New("not a regular file")
+	// ErrExists is returned when a move target already exists.
+	ErrExists = errors.New("target already exists")
+	// ErrMissingParent is returned when the target's parent directory is absent.
+	ErrMissingParent = errors.New("target directory does not exist")
+	// ErrSelfMove is returned when a directory would be moved inside itself.
+	ErrSelfMove = errors.New("cannot move a directory into itself")
+	// ErrRootMove is returned when the source is the project root itself.
+	ErrRootMove = errors.New("cannot move the project root")
 )
 
 const (
@@ -200,6 +208,53 @@ func (r *Root) Open(rel string) (*os.File, os.FileInfo, error) {
 		return nil, nil, ErrNotRegular
 	}
 	return f, info, nil
+}
+
+// Move renames or relocates one entry inside the root: from and to are
+// slash-separated paths relative to it. Both are confined like every other
+// path; the target's parent must already exist and the target itself must not,
+// so nothing is ever overwritten. One os.Rename makes it atomic on a single
+// filesystem. A rename is just a move whose target shares the parent.
+func (r *Root) Move(from, to string) error {
+	src, err := r.Resolve(from)
+	if err != nil {
+		return err
+	}
+	dst, err := r.Resolve(to)
+	if err != nil {
+		return err
+	}
+	if src == r.path {
+		return ErrRootMove
+	}
+	if src == dst {
+		return nil
+	}
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if dstInfo, err := os.Lstat(dst); err == nil {
+		// Same inode: a case-only rename on a case-insensitive filesystem.
+		if !os.SameFile(srcInfo, dstInfo) {
+			return ErrExists
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	parent := filepath.Dir(dst)
+	if info, err := os.Stat(parent); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrMissingParent
+		}
+		return err
+	} else if !info.IsDir() {
+		return ErrMissingParent
+	}
+	if strings.HasPrefix(dst, src+string(filepath.Separator)) {
+		return ErrSelfMove
+	}
+	return os.Rename(src, dst)
 }
 
 // Save writes content atomically: a temp file in the same directory, fsync,

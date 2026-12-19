@@ -60,7 +60,7 @@
 .md-body h5,
 .md-body h6 {
   font-size: 1em;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .md-body ul,
@@ -97,7 +97,7 @@
   margin: 0;
   border-left: 3px solid var(--border);
   padding-left: 1em;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .md-body blockquote > :last-child {
@@ -180,7 +180,7 @@
   padding: 1px 6px 1px 10px;
   border-bottom: 1px solid var(--border);
   font: 11px/1.8 var(--mono);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .code-label {
@@ -200,7 +200,7 @@
 .code-tools button {
   padding: 0 6px;
   font: 11px/1.7 var(--mono);
-  color: var(--muted);
+  color: var(--muted-foreground);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -276,7 +276,7 @@
   z-index: 1;
   padding: 2px 8px;
   font: 13px/1.2 system-ui, sans-serif;
-  color: var(--muted);
+  color: var(--muted-foreground);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -319,6 +319,15 @@
   font-size: 12px;
   text-align: left;
   white-space: pre-wrap;
+}
+
+.mermaid-error-note {
+  margin-bottom: 6px;
+}
+
+.mermaid-error pre {
+  margin: 0;
+  white-space: pre;
 }
 
 /* Oversized documents render as escaped plain text. */

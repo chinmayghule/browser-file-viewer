@@ -30,6 +30,8 @@ var (
 	ErrSelfMove = errors.New("cannot move a directory into itself")
 	// ErrRootMove is returned when the source is the project root itself.
 	ErrRootMove = errors.New("cannot move the project root")
+	// ErrRootDelete is returned when the target is the project root itself.
+	ErrRootDelete = errors.New("cannot delete the project root")
 )
 
 const (
@@ -80,6 +82,11 @@ func (r *Root) Resolve(rel string) (string, error) {
 	if !r.inside(abs) {
 		return "", ErrEscape
 	}
+	// The trash is the server's own bookkeeping: no API path may reach it.
+	trash := filepath.Join(r.path, TrashDir)
+	if abs == trash || strings.HasPrefix(abs, trash+string(filepath.Separator)) {
+		return "", ErrReserved
+	}
 	if err := r.checkSymlinks(abs); err != nil {
 		return "", err
 	}
@@ -127,6 +134,9 @@ func (r *Root) List(dir string) ([]Entry, error) {
 	}
 	entries := make([]Entry, 0, len(des))
 	for _, de := range des {
+		if de.Name() == TrashDir {
+			continue // deleted entries waiting for undo are not project files
+		}
 		e := Entry{Name: de.Name(), Dir: de.IsDir()}
 		if info, err := de.Info(); err == nil {
 			e.ModTime = info.ModTime().UnixMilli()
@@ -255,6 +265,28 @@ func (r *Root) Move(from, to string) error {
 		return ErrSelfMove
 	}
 	return os.Rename(src, dst)
+}
+
+// Delete removes one entry: a file, a symlink or a whole directory tree. The
+// path is confined like every other path and the project root itself cannot be
+// deleted; a missing path reports os.ErrNotExist. os.RemoveAll never follows
+// symlinks, so a link inside a deleted directory cannot reach outside.
+func (r *Root) Delete(rel string) error {
+	abs, err := r.Resolve(rel)
+	if err != nil {
+		return err
+	}
+	if abs == r.path {
+		return ErrRootDelete
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return os.RemoveAll(abs)
+	}
+	return os.Remove(abs)
 }
 
 // Save writes content atomically: a temp file in the same directory, fsync,

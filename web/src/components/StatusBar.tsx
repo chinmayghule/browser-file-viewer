@@ -1,15 +1,18 @@
 import { createMemo, Show } from 'solid-js'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { actions, isDirty, isMarkdown, store } from '../state/store'
+import { actions, hasCodeView, isDirty, store } from '../state/store'
 import { getFileStats } from '../lib/fileStats'
 import { formatShortcut } from '../lib/shortcuts'
+import { effectiveIndent, indentLabel } from '../lib/indent'
 
 const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
 export function StatusBar() {
   const active = () => store.tabs.find((t) => t.path === store.active)
   const stats = createMemo(() => getFileStats(active()?.doc ?? ''))
+  /** The indent the active tab actually edits with (detected plus overrides). */
+  const indent = createMemo(() => indentLabel(effectiveIndent(active()?.doc ?? '', store.settings)))
 
   const language = () => {
     const path = active()?.path
@@ -49,17 +52,20 @@ export function StatusBar() {
       >
         {(tab) => (
           <>
-            <span class="flex-none">{language()}</span>
+            <span class="flex-none max-sm:hidden">{language()}</span>
+            <span class="flex-none" title="Editor indentation">
+              {indent()}
+            </span>
             <span class="flex-none">
               Ln {store.cursor.line}, Col {store.cursor.col}
             </span>
-            <span class="flex-none">{stats().lines} lines</span>
-            <span class="flex-none">{stats().words} words</span>
-            <span class="flex-none">{stats().chars} chars</span>
+            <span class="flex-none max-sm:hidden">{stats().lines} lines</span>
+            <span class="flex-none max-sm:hidden">{stats().words} words</span>
+            <span class="flex-none max-sm:hidden">{stats().chars} chars</span>
             <span class={`flex-none ${isDirty(tab()) ? 'text-[var(--highlight)]' : ''}`}>
               {isDirty(tab()) ? 'modified' : 'saved'}
             </span>
-            <Show when={isMarkdown(tab().path)}>
+            <Show when={hasCodeView(tab().path)}>
               <button
                 type="button"
                 class="flex-none cursor-pointer rounded border border-border px-1.5 text-xs text-muted-foreground hover:text-foreground"
@@ -69,14 +75,14 @@ export function StatusBar() {
                 {tab().mode === 'preview' ? 'raw' : 'preview'}
               </button>
             </Show>
-            <span class="flex-none" title={`File zoom (${formatShortcut(store.settings.shortcuts.fileZoomIn)} / ${formatShortcut(store.settings.shortcuts.fileZoomOut)})`}>
+            <span class="flex-none max-sm:hidden" title={`File zoom (${formatShortcut(store.settings.shortcuts.fileZoomIn)} / ${formatShortcut(store.settings.shortcuts.fileZoomOut)})`}>
               File {percent(tab().zoom)}
             </span>
           </>
         )}
       </Show>
 
-      <span class="flex-none" title={`App zoom (${formatShortcut(store.settings.shortcuts.appZoomIn)} / ${formatShortcut(store.settings.shortcuts.appZoomOut)})`}>
+      <span class="flex-none max-sm:hidden" title={`App zoom (${formatShortcut(store.settings.shortcuts.appZoomIn)} / ${formatShortcut(store.settings.shortcuts.appZoomOut)})`}>
         App {percent(store.settings.zoom)}
       </span>
     </div>

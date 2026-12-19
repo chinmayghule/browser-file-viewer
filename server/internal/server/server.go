@@ -37,6 +37,9 @@ const (
 	// indexBufSize batches the quick-open index stream: flushing every
 	// entry would mean one tiny write per file on a large project.
 	indexBufSize = 32 << 10
+	// maxDeleteBody caps the JSON body of a delete request and the paths in it.
+	maxDeleteBody  = 1 << 20 // 1 MiB
+	maxDeletePaths = 1000
 )
 
 // NewToken returns a random per-session token (32 bytes, URL-safe base64).
@@ -58,9 +61,10 @@ type Server struct {
 	// it also guards closed.
 	switchMu sync.Mutex
 	closed   bool
-	// mu guards the mutable root, its watcher and the LSP manager.
+	// mu guards the mutable root, its trash, watcher and the LSP manager.
 	mu      sync.RWMutex
 	root    *fsops.Root
+	trash   *fsops.Trash
 	watcher *watch.Watcher
 	lsp     *lsp.Manager
 }
@@ -78,11 +82,14 @@ func New(root *fsops.Root, token string) (*Server, error) {
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
 	s.mux.HandleFunc("POST /api/move", s.handleMove)
+	s.mux.HandleFunc("POST /api/delete", s.handleDelete)
+	s.mux.HandleFunc("POST /api/restore", s.handleRestore)
 	s.mux.HandleFunc("GET /api/raw", s.handleRaw)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
 	s.mux.HandleFunc("GET /api/browse", s.handleBrowse)
 	s.mux.HandleFunc("POST /api/root", s.handleRoot)
+	s.mux.HandleFunc("DELETE /api/root", s.handleCloseRoot)
 	s.mux.HandleFunc("GET /ws", s.handleWS)
 	s.mux.HandleFunc("GET /ws/lsp", s.handleLSPWS)
 	s.mux.Handle("/", assets.Handler())
@@ -168,12 +175,21 @@ func (s *Server) currentRoot() *fsops.Root {
 
 // fsRoot returns the active root or writes the no-root error and returns nil.
 func (s *Server) fsRoot(w http.ResponseWriter) *fsops.Root {
-	root := s.currentRoot()
+	root, _ := s.fsPair(w)
+	return root
+}
+
+// fsPair returns the active root and its trash under one lock, or writes the
+// no-root error and returns nil.
+func (s *Server) fsPair(w http.ResponseWriter) (*fsops.Root, *fsops.Trash) {
+	s.mu.RLock()
+	root, trash := s.root, s.trash
+	s.mu.RUnlock()
 	if root == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": errNoRoot.Error()})
-		return nil
+		return nil, nil
 	}
-	return root
+	return root, trash
 }
 
 // handleInfo reports the project root so clients can build file URIs.
@@ -318,6 +334,31 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deletedEntry is one path that left the project; trash is the token that
+// restores it (empty for a permanent delete).
+type deletedEntry struct {
+	Path  string `json:"path"`
+	Trash string `json:"trash,omitempty"`
+}
+
+// deleteFailure is one path a delete request could not remove.
+type deleteFailure struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// deleteReport answers a delete request: what went, and what did not and why.
+type deleteReport struct {
+	Deleted []deletedEntry  `json:"deleted"`
+	Failed  []deleteFailure `json:"failed"`
+}
+
+// handleDelete removes a list of files and directory trees. The body is
+// {"paths": ["a", "dir/b"], "permanent": false}; by default entries move to the
+// project trash and can be restored, permanent deletes them from disk. Paths
+// are confined, nested duplicates collapse and one failure does not stop the
+// rest.
+
 // handleSearch streams matches as newline-delimited JSON.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	root := s.fsRoot(w)
@@ -363,7 +404,8 @@ func (s *Server) fsError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, fsops.ErrMissingParent):
 		status = http.StatusNotFound
-	case errors.Is(err, fsops.ErrSelfMove), errors.Is(err, fsops.ErrRootMove):
+	case errors.Is(err, fsops.ErrSelfMove), errors.Is(err, fsops.ErrRootMove), errors.Is(err, fsops.ErrRootDelete),
+		errors.Is(err, fsops.ErrReserved):
 		status = http.StatusBadRequest
 	case errors.Is(err, os.ErrNotExist):
 		status = http.StatusNotFound

@@ -15,6 +15,19 @@ export type Match = { path: string; line: number; text: string }
 /** One file or folder in the recursive quick-open index. */
 export type IndexEntry = { path: string; dir: boolean }
 
+/** One entry removed by a delete; trash is the token that restores it. */
+export type DeletedEntry = { path: string; trash?: string }
+
+export type DeleteReport = {
+  deleted: DeletedEntry[]
+  failed: { path: string; error: string }[]
+}
+
+export type RestoreReport = {
+  restored: { path: string; trash: string }[]
+  failed: { trash: string; error: string }[]
+}
+
 /** One subdirectory in a browse listing. */
 export type BrowseEntry = { name: string; path: string }
 
@@ -104,6 +117,11 @@ export class Api {
     return res.json()
   }
 
+  /** Releases the server's project root; the UI goes home. */
+  async closeRoot(): Promise<void> {
+    await this.request('/api/root', { method: 'DELETE' })
+  }
+
   /** Absolute WebSocket URL for a server endpoint, with the token. */
   wsURL(path: string, params: Record<string, string> = {}): string {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
@@ -111,6 +129,12 @@ export class Api {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
     url.searchParams.set('token', this.token)
     return url.toString()
+  }
+
+  /** Same-origin URL for a file's raw bytes (/api/raw), for image sources. */
+  rawURL(path: string): string {
+    const query = new URLSearchParams({ path, token: this.token })
+    return `/api/raw?${query.toString()}`
   }
 
   async read(path: string): Promise<string> {
@@ -125,6 +149,26 @@ export class Api {
   /** Renames or moves one entry; `to` is the full destination path. */
   async move(from: string, to: string): Promise<void> {
     await this.request(`/api/move?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { method: 'POST' })
+  }
+
+  /** Deletes entries into the undoable trash, or from disk when permanent. */
+  async delete(paths: string[], permanent = false): Promise<DeleteReport> {
+    const res = await this.request('/api/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, permanent }),
+    })
+    return res.json()
+  }
+
+  /** Undoes deletes: tokens come from a delete report's trash field. */
+  async restore(trash: string[]): Promise<RestoreReport> {
+    const res = await this.request('/api/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trash }),
+    })
+    return res.json()
   }
 
   /** Streams search matches as they arrive from the server. */

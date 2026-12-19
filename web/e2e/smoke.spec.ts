@@ -23,9 +23,25 @@ test.beforeAll(async () => {
   )
   // Over the 1MB guard: rendered as escaped plain text.
   fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
+  fs.writeFileSync(
+    path.join(project, 'mermaid.md'),
+    '# Mermaid\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|Yes| C[End]\n```\n',
+  )
+  fs.writeFileSync(
+    path.join(project, 'icon.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#3b82f6"/></svg>\n',
+  )
+  // A 1x1 transparent PNG.
+  fs.writeFileSync(
+    path.join(project, 'pixel.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+  )
   fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
   // Multi-line fixture: a content-search hit on line 2 must reveal that line.
   fs.writeFileSync(path.join(project, 'jump.ts'), "line one\nconst marker = 'jump-target'\nline three\n")
+  const indented = 'function f() {\n    return 1\n}\n'
+  fs.writeFileSync(path.join(project, 'indent.ts'), indented)
+  fs.writeFileSync(path.join(project, 'indent-b.ts'), indented)
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
@@ -114,6 +130,9 @@ test('keeps the full-height layout with the sidebar on the right', async ({ page
   expect(tabs?.y ?? 999).toBeLessThan(100)
   const aside = await page.getByRole('treeitem', { name: /hello\.ts/ }).boundingBox()
   expect(aside?.x ?? 0).toBeGreaterThan((await page.viewportSize())!.width / 2 - 100)
+  // The visibility toggle follows the sidebar to its side instead of staying left.
+  const toggle = await page.getByRole('button', { name: 'Toggle sidebar' }).boundingBox()
+  expect(toggle?.x ?? 0).toBeGreaterThan((await page.viewportSize())!.width / 2)
 })
 
 test('renders the markdown preview', async ({ page }) => {
@@ -121,6 +140,41 @@ test('renders the markdown preview', async ({ page }) => {
   await page.getByRole('treeitem', { name: /README\.md/ }).click()
   await expect(page.getByRole('heading', { name: 'Smoke' })).toBeVisible()
   await expect(page.getByText('Some markdown.')).toBeVisible()
+})
+
+test('renders a mermaid fence as an SVG diagram', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /mermaid\.md/ }).click()
+
+  const holder = page.locator('.mermaid-holder')
+  // The lazy mermaid chunk is large: Firefox can take several seconds cold.
+  await expect(holder.locator('svg')).toBeVisible({ timeout: 15_000 })
+  await expect(holder).not.toHaveClass(/mermaid-error/)
+})
+
+test('previews SVG and raster images, with the SVG code view reachable', async ({ page }) => {
+  await page.goto(url)
+
+  await page.getByRole('treeitem', { name: /icon\.svg/ }).click()
+  const svg = page.locator('.image-preview img')
+  await expect(svg).toHaveAttribute('alt', 'icon.svg')
+  await expect(svg).toBeVisible()
+  expect(await svg.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+
+  // SVG is text: raw mode is the editor, and preview brings the image back.
+  const header = page.locator('header')
+  await header.getByRole('button', { name: 'Raw', exact: true }).click()
+  await expect(page.locator('.cm-content')).toContainText('<svg')
+  await header.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.locator('.image-preview img')).toBeVisible()
+
+  // Raster images stream from /api/raw and have no code view.
+  await page.getByRole('treeitem', { name: /pixel\.png/ }).click()
+  const png = page.locator('.image-preview img')
+  await expect(png).toHaveAttribute('alt', 'pixel.png')
+  await expect(png).toBeVisible()
+  expect(await png.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+  await expect(page.getByRole('button', { name: 'Raw', exact: true })).toHaveCount(0)
 })
 
 test('zooms the preview and the editor from the viewer header', async ({ page }) => {
@@ -132,12 +186,12 @@ test('zooms the preview and the editor from the viewer header', async ({ page })
 
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await page.getByRole('button', { name: 'Zoom in' }).click()
-  await expect(page.getByRole('button', { name: /Zoom 120%/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Zoom 110%/ })).toBeVisible()
   const after = parseFloat(await preview.evaluate((el) => getComputedStyle(el).fontSize))
   expect(after).toBeGreaterThan(before)
 
   // The percentage is editable and clamps to 50-300%.
-  await page.getByRole('button', { name: /Zoom 120%/ }).click()
+  await page.getByRole('button', { name: /Zoom 110%/ }).click()
   const input = page.getByRole('textbox', { name: 'Zoom percentage' })
   await input.fill('1000')
   await input.press('Enter')
@@ -214,6 +268,22 @@ test('follows the dark theme in the editor', async ({ page }) => {
     return [...content.querySelectorAll('span')].some((span) => getComputedStyle(span).color !== foreground)
   })
   expect(colored).toBe(true)
+})
+
+test('honors the reduce-motion setting', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({ version: 2, settings: { motion: 'reduce' }, lspEnabled: false, sidebarOpen: true, fileZooms: {} }),
+    )
+  })
+  await page.goto(url)
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce')
+  // App-wide: the sidebar transition resolves to (almost) no duration.
+  const seconds = await page
+    .locator('.app-shell')
+    .evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))
+  expect(seconds).toBeLessThan(0.01)
 })
 
 test('opens quick open with Alt+P and jumps to a file', async ({ page }) => {
@@ -332,6 +402,66 @@ test('zooms the app with Alt+= and resets with Alt+0', async ({ page }) => {
   await expect.poll(zoom).toBe(1)
 })
 
+test('applies the editor font setting live', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  const scroller = page.locator('.cm-scroller')
+  await expect(scroller).toBeVisible()
+  const fontFamily = () => scroller.evaluate((el) => getComputedStyle(el).fontFamily)
+
+  await page.keyboard.press('Alt+,')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Editor font' }).click()
+  await page.getByRole('option', { name: 'Cascadia Code' }).click()
+  await expect(page.getByRole('option', { name: 'Cascadia Code' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Applied through the font compartment: no reopen, no reload.
+  await expect.poll(fontFamily).toContain('Cascadia Code')
+})
+
+test('detects indentation and applies settings overrides live', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /indent\.ts/ }).click()
+  const content = page.locator('.cm-content')
+  await expect(content).toBeVisible()
+
+  // Nothing is set explicitly yet: the file's four spaces decide.
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Spaces: 4')
+  await content.click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Control+s')
+  await expect
+    .poll(() => fs.readFileSync(path.join(project, 'indent.ts'), 'utf8'))
+    .toBe('    function f() {\n    return 1\n}\n')
+
+  // Open a second file, then override to tabs with a 4-wide tab: the cached
+  // state of the already-open tab follows without a reopen.
+  await page.getByRole('treeitem', { name: /indent-b\.ts/ }).click()
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Spaces: 4')
+  await page.keyboard.press('Alt+,')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Indent with' }).click()
+  await page.getByRole('option', { name: 'Tabs' }).click()
+  await expect(page.getByRole('option', { name: 'Tabs' })).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Indent size' }).click()
+  await page.getByRole('option', { name: '4' }).click()
+  await expect(page.getByRole('option', { name: '4' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTitle('Editor indentation')).toHaveText('Tabs: 4')
+
+  await content.click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Control+s')
+  await expect
+    .poll(() => fs.readFileSync(path.join(project, 'indent-b.ts'), 'utf8'))
+    .toBe('\tfunction f() {\n    return 1\n}\n')
+})
+
 test('opens settings and rebinds a shortcut', async ({ page }) => {
   await page.goto(url)
   await page.keyboard.press('Alt+,')
@@ -365,6 +495,8 @@ test('toggles the sidebar from the tab strip', async ({ page }) => {
   await page.goto(url)
   const tree = page.getByRole('tree', { name: 'Project files' })
   await expect(tree).toBeVisible()
+  // The collapse animates the grid track rather than snapping.
+  await expect(page.locator('.app-shell')).toHaveCSS('transition-property', 'grid-template-columns')
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()
   await expect(tree).toBeHidden()
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()
@@ -380,4 +512,88 @@ test('closes a tab with the middle mouse button', async ({ page }) => {
   await hello.click({ button: 'middle' })
   await expect(hello).toHaveCount(0)
   await expect(page.getByRole('tab', { name: /README\.md/ })).toBeVisible()
+})
+
+test.describe('narrow viewport', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  const tree = (page: import('@playwright/test').Page) => page.getByRole('tree', { name: 'Project files' })
+
+  test('turns the sidebar into a drawer over a full-width editor', async ({ page }) => {
+    await page.goto(url)
+    // The docked sidebar is hidden under md even though it was open on desktop.
+    await expect(tree(page)).toBeHidden()
+    const tabs = await page.getByRole('tablist').boundingBox()
+    expect(Math.round((tabs?.x ?? 0) + (tabs?.width ?? 0))).toBe(375)
+    // The status bar drops the non-essential readouts at this width.
+    await expect(page.getByTitle('App zoom (Ctrl +/-)')).toBeHidden()
+
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+    await expect(tree(page)).toBeVisible()
+    const drawer = await page.locator('aside').boundingBox()
+    expect(drawer?.x).toBe(0)
+    expect(drawer?.width ?? 999).toBeLessThanOrEqual(375 * 0.85)
+
+    // Opening a file closes the drawer and reveals the tab.
+    await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+    await expect(tree(page)).toBeHidden()
+    await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible()
+
+    // Ctrl+B reopens it; Escape closes it.
+    await page.keyboard.press('Alt+b')
+    await expect(tree(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tree(page)).toBeHidden()
+  })
+
+  test('draws the drawer from the right when the sidebar is on the right', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'bfv-settings',
+        JSON.stringify({ version: 2, settings: { sidebarSide: 'right' }, lspEnabled: false, sidebarOpen: true, fileZooms: {} }),
+      )
+    })
+    await page.goto(url)
+    const tabs = await page.getByRole('tablist').boundingBox()
+    expect(tabs?.x ?? 999).toBeLessThan(40)
+
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+    await expect(tree(page)).toBeVisible()
+    const drawer = await page.locator('aside').boundingBox()
+    expect(Math.round((drawer?.x ?? 0) + (drawer?.width ?? 0))).toBe(375)
+  })
+
+  test('scrolls the tab strip when the tabs overflow', async ({ page }) => {
+    await page.goto(url)
+    for (const name of ['hello.ts', 'README.md', 'big.md', 'rename-me.ts']) {
+      await page.keyboard.press('Alt+b')
+      await page.getByRole('treeitem', { name: new RegExp(name.replace('.', '\\.')) }).click()
+    }
+    await expect(page.getByRole('button', { name: 'Scroll tabs right' })).toBeVisible()
+    const overflow = await page
+      .getByRole('tablist')
+      .evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(overflow).toBe(true)
+  })
+
+  test('fits the dialogs in the viewport', async ({ page }) => {
+    await page.goto(url)
+    await page.keyboard.press('Alt+,')
+    const settings = page.getByRole('dialog')
+    await expect(settings).toBeVisible()
+    let box = await settings.boundingBox()
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(8)
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(367)
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+
+    await page.keyboard.press('Alt+b')
+    await page.getByRole('button', { name: 'Home' }).click()
+    await page.getByRole('button', { name: 'Open folder' }).click()
+    const picker = page.getByRole('dialog')
+    await expect(picker).toBeVisible()
+    box = await picker.boundingBox()
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(8)
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(367)
+  })
 })

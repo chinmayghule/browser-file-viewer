@@ -173,6 +173,14 @@ func TestMoveEndpoint(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, "sub", "c.txt")); err != nil || string(data) != "hello" {
 		t.Fatalf("moved file = %q, %v", data, err)
 	}
+
+	// And back to the root: the destination parent is the project root itself.
+	if w := do(t, h, "POST", "/api/move?from=sub/c.txt&to=c.txt", "", auth); w.Code != http.StatusNoContent {
+		t.Fatalf("move to root = %d, want 204 (%s)", w.Code, w.Body.String())
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "c.txt")); err != nil || string(data) != "hello" {
+		t.Fatalf("file back at root = %q, %v", data, err)
+	}
 }
 
 func TestMoveEndpointErrors(t *testing.T) {
@@ -642,6 +650,48 @@ func TestRootSwitchErrors(t *testing.T) {
 	}
 }
 
+func TestCloseRoot(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := dialWS(t, s)
+
+	if w := do(t, h, "DELETE", "/api/root", "", auth); w.Code != http.StatusNoContent {
+		t.Fatalf("close = %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Connected clients are told, and the filesystem endpoints have no root.
+	msg := waitWSMessage(t, c, func(m map[string]any) bool { return m["type"] == "root" })
+	if msg["root"] != "" {
+		t.Fatalf("root event = %+v, want an empty root", msg)
+	}
+	if w := do(t, h, "GET", "/api/tree", "", auth); w.Code != http.StatusConflict {
+		t.Fatalf("tree after close = %d, want 409", w.Code)
+	}
+	w := do(t, h, "GET", "/api/info", "", auth)
+	var info map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["root"] != "" || info["name"] != "" {
+		t.Fatalf("info after close = %+v", info)
+	}
+
+	// A folder opens again normally.
+	body, err := json.Marshal(map[string]string{"path": dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, h, "POST", "/api/root", string(body), auth); w.Code != http.StatusOK {
+		t.Fatalf("reopen = %d (%s)", w.Code, w.Body.String())
+	}
+	if w := do(t, h, "GET", "/api/file?path=a.txt", "", auth); w.Code != http.StatusOK || w.Body.String() != "a" {
+		t.Fatalf("file after reopen = %d %q", w.Code, w.Body.String())
+	}
+}
+
 func TestNoRoot(t *testing.T) {
 	s, err := New(nil, "secret-token")
 	if err != nil {
@@ -660,6 +710,8 @@ func TestNoRoot(t *testing.T) {
 		{"GET", "/api/file?path=a.txt", ""},
 		{"PUT", "/api/file?path=a.txt", "x"},
 		{"POST", "/api/move?from=a&to=b", ""},
+		{"POST", "/api/delete", `{"paths":["a"]}`},
+		{"POST", "/api/restore", `{"trash":["b/a"]}`},
 		{"GET", "/api/raw?path=a.txt", ""},
 		{"GET", "/api/search?q=x", ""},
 	}

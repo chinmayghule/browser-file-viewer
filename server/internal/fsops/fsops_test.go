@@ -214,6 +214,17 @@ func TestMoveRenamesAndRelocates(t *testing.T) {
 		t.Fatalf("moved dir still at the old path: %v", err)
 	}
 
+	// Back to the root: the destination is the root itself, an empty parent.
+	if err := r.Move("nested/deep/inner.txt", "inner.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "inner.txt")); err != nil || string(data) != "inner" {
+		t.Fatalf("back at root = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "deep", "inner.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file still in the folder: %v", err)
+	}
+
 	// The same path is a no-op.
 	if err := r.Move("nested/deep", "nested/deep"); err != nil {
 		t.Fatalf("no-op move = %v", err)
@@ -252,6 +263,66 @@ func TestMoveRejectsUnsafeTargets(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(data) != "a" {
 		t.Fatalf("failed moves changed the source: %q, %v", data, err)
+	}
+}
+
+func TestDeleteRemovesFilesAndTrees(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "a.txt", "a")
+	write(t, dir, "sub/inner.txt", "inner")
+	write(t, dir, "sub/deep/deeper.txt", "deeper")
+
+	if err := r.Delete("a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file still there: %v", err)
+	}
+
+	// A directory goes with everything under it.
+	if err := r.Delete("sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory still there: %v", err)
+	}
+}
+
+func TestDeleteRejectsUnsafeTargets(t *testing.T) {
+	r, dir := newTestRoot(t)
+	write(t, dir, "keep.txt", "keep")
+	outside := t.TempDir()
+	write(t, outside, "secret.txt", "secret")
+
+	cases := []struct {
+		name string
+		rel  string
+		want error
+	}{
+		{"project root", "", ErrRootDelete},
+		{"dot root", ".", ErrRootDelete},
+		{"escape", "../outside.txt", ErrEscape},
+		{"nul", "a\x00b", ErrEscape},
+		{"missing", "nope.txt", os.ErrNotExist},
+	}
+	for _, c := range cases {
+		if err := r.Delete(c.rel); !errors.Is(err, c.want) {
+			t.Errorf("%s: Delete(%q) = %v, want %v", c.name, c.rel, err, c.want)
+		}
+	}
+
+	// A symlink that leaves the root is refused, and its target survives.
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if err := r.Delete("link"); !errors.Is(err, ErrEscape) {
+		t.Fatalf("Delete(symlink escape) = %v, want ErrEscape", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "secret.txt")); err != nil {
+		t.Fatalf("outside target was touched: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); err != nil {
+		t.Fatalf("unrelated entry was touched: %v", err)
 	}
 }
 

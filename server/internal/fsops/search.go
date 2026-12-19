@@ -39,6 +39,7 @@ var ignoredDirs = map[string]bool{
 	"vendor":       true,
 	".idea":        true,
 	".vscode":      true,
+	TrashDir:       true,
 }
 
 // IgnoredDir reports whether a directory name is excluded from watching and

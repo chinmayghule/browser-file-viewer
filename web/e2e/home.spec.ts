@@ -97,3 +97,24 @@ test('keeps recents across a reload and reopens from them', async ({ page }) => 
   await expect(page.getByRole('tab', { name: /second\.ts/ })).toBeVisible()
   await expect(page.locator('.cm-content')).toContainText('export const second')
 })
+
+test('closing a project clears the sidebar and returns home', async ({ page }) => {
+  await page.goto(url)
+  // The previous test left the second project open.
+  await expect(page.getByRole('treeitem', { name: /second\.ts/ })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Close project' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('second')
+  await dialog.getByRole('button', { name: 'Close project' }).click()
+
+  // The whole editor shell goes: no sidebar, no tree, the home screen only.
+  await expect(page.getByRole('heading', { name: 'bfv' })).toBeVisible()
+  await expect(page.getByRole('tree', { name: 'Project files' })).toHaveCount(0)
+  await expect(page.getByRole('treeitem', { name: /second\.ts/ })).toHaveCount(0)
+
+  // The close is server-side too: a reload stays on the home screen.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'bfv' })).toBeVisible()
+  await expect(page.getByRole('treeitem', { name: /second\.ts/ })).toHaveCount(0)
+})

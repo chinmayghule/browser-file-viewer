@@ -1,5 +1,5 @@
 import { createEffect, onCleanup } from 'solid-js'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, type StateEffect } from '@codemirror/state'
 import {
   drawSelection,
   EditorView,
@@ -9,12 +9,14 @@ import {
   lineNumbers,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, HighlightStyle, indentOnInput, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
+import { FONT_STACKS } from '../lib/constants'
+import { effectiveIndent, type Indent } from '../lib/indent'
 import { lspExtensionFor } from '../lib/lsp'
 import { actions, store } from '../state/store'
 
@@ -24,7 +26,18 @@ type Props = {
   openTabs: string[]
   zoom: number
   onChange: (path: string, doc: string) => void
+  onSave: (path: string) => void
   onCursor: (line: number, col: number) => void
+  onScroll: (path: string, scroll: number) => void
+}
+
+/** Offset of a 1-based line/col caret in a doc string, clamped to its bounds. */
+function cursorOffset(doc: string, cursor: { line: number; col: number }): number {
+  const lines = doc.split('\n')
+  const line = Math.min(Math.max(1, cursor.line), lines.length)
+  let offset = 0
+  for (let i = 0; i < line - 1; i++) offset += lines[i].length + 1
+  return offset + Math.min(Math.max(0, cursor.col - 1), lines[line - 1].length)
 }
 
 /**
@@ -54,7 +67,7 @@ const syntaxHighlight = HighlightStyle.define([
 /** Chrome colors come from the same tokens as the rest of the app. */
 const baseTheme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'var(--background)', color: 'var(--foreground)' },
-  '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
+  '.cm-scroller': { overflow: 'auto', fontSize: 'calc(var(--editor-font) * var(--file-zoom, 1))' },
   '.cm-content': { minHeight: '100%', caretColor: 'var(--highlight)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--highlight)', borderLeftWidth: '2px' },
   '.cm-gutters': { backgroundColor: 'var(--background)', color: 'var(--muted-foreground)', borderRight: '1px solid var(--border)' },
@@ -80,6 +93,16 @@ const isDark = () => document.documentElement.classList.contains('dark')
 /** The dark facet is what CodeMirror's own base styles read. */
 const themeExtensions = (dark: boolean) => [EditorView.darkTheme.of(dark)]
 
+/** The editor font lives in its own compartment so the setting applies live. */
+const fontTheme = (family: keyof typeof FONT_STACKS) =>
+  EditorView.theme({ '.cm-scroller': { fontFamily: FONT_STACKS[family] } })
+
+/** Tab insertion, auto-indent and tab rendering all read these two facets. */
+const indentExtensions = ({ style, size }: Indent) => [
+  indentUnit.of(style === 'tabs' ? '\t' : ' '.repeat(size)),
+  EditorState.tabSize.of(size),
+]
+
 /**
  * One EditorView for the whole app; each tab keeps its own EditorState
  * (undo history, selection, LSP plugin) in a map keyed by path.
@@ -90,11 +113,17 @@ export function Editor(props: Props) {
   const states = new Map<string, EditorState>()
   const langCompartment = new Compartment()
   const themeCompartment = new Compartment()
+  const fontCompartment = new Compartment()
+  const indentCompartment = new Compartment()
   let shown = ''
+  let scrollListening = false
 
   const makeState = (path: string, doc: string): EditorState => {
+    const tab = store.tabs.find((t) => t.path === path)
     return EditorState.create({
       doc,
+      // A reopened tab comes back at its saved caret instead of the top.
+      selection: EditorSelection.cursor(tab ? cursorOffset(doc, tab.cursor) : 0),
       extensions: [
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -111,6 +140,14 @@ export function Editor(props: Props) {
           ...completionKeymap,
           ...lintKeymap,
           indentWithTab,
+          {
+            key: 'Mod-s',
+            preventDefault: true,
+            run: () => {
+              props.onSave(path)
+              return true
+            },
+          },
         ]),
         // Language and LSP load asynchronously and are swapped in here; the
         // state itself is installed synchronously so early keystrokes land.
@@ -129,14 +166,15 @@ export function Editor(props: Props) {
         }),
         syntaxHighlighting(syntaxHighlight),
         themeCompartment.of(themeExtensions(isDark())),
+        fontCompartment.of(fontTheme(store.settings.fontFamily)),
+        indentCompartment.of(indentExtensions(effectiveIndent(doc, store.settings))),
         baseTheme,
       ],
     })
   }
 
-  /** Re-apply the theme facet to every cached tab state, live. */
-  const applyTheme = (dark: boolean) => {
-    const effects = themeCompartment.reconfigure(themeExtensions(dark))
+  /** Reconfigures a compartment on the visible view and every cached tab state. */
+  const applyToStates = (effects: StateEffect<unknown>) => {
     if (view && shown) {
       view.dispatch({ effects })
       states.set(shown, view.state)
@@ -146,6 +184,9 @@ export function Editor(props: Props) {
       states.set(path, state.update({ effects }).state)
     }
   }
+
+  /** Re-apply the theme facet to every cached tab state, live. */
+  const applyTheme = (dark: boolean) => applyToStates(themeCompartment.reconfigure(themeExtensions(dark)))
 
   // The app toggles `.dark` on <html>; follow it without a rebuild.
   createEffect(
@@ -157,6 +198,34 @@ export function Editor(props: Props) {
     },
   )
 
+  // The font is a compartment, so a settings change retypes every cached tab
+  // (and the visible one) without rebuilding any editor state.
+  createEffect(
+    () => store.settings.fontFamily,
+    (family) => applyToStates(fontCompartment.reconfigure(fontTheme(family))),
+  )
+
+  // Indentation is inferred per file, so each cached tab gets its own effect:
+  // the settings override only what was chosen explicitly.
+  const applyIndent = () => {
+    const docOf = (path: string) =>
+      path === shown && view ? view.state.doc.toString() : (store.tabs.find((t) => t.path === path)?.doc ?? '')
+    const reconfigure = (path: string) =>
+      indentCompartment.reconfigure(indentExtensions(effectiveIndent(docOf(path), store.settings)))
+    if (view && shown) {
+      view.dispatch({ effects: reconfigure(shown) })
+      states.set(shown, view.state)
+    }
+    for (const [path, state] of states) {
+      if (path === shown) continue
+      states.set(path, state.update({ effects: reconfigure(path) }).state)
+    }
+  }
+  createEffect(
+    () => [store.settings.indentStyle, store.settings.indentSize] as const,
+    () => applyIndent(),
+  )
+
   const loadLanguage = async (path: string, state: EditorState): Promise<void> => {
     const desc = LanguageDescription.matchFilename(languages, path)
     const [language, lsp] = await Promise.all([desc ? desc.load() : [], lspExtensionFor(path)])
@@ -166,10 +235,19 @@ export function Editor(props: Props) {
     if (view && shown === path && view.state === state) view.dispatch({ effects })
   }
 
+  /** Keeps the store's per-tab scroll offset current for the session. */
+  const onScroll = () => {
+    if (view && shown) props.onScroll(shown, view.scrollDOM.scrollTop)
+  }
+
   const show = (path: string, doc: string): void => {
     if (!host) return
     view ??= new EditorView({ parent: host })
     const current = view
+    if (!scrollListening) {
+      scrollListening = true
+      current.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+    }
     if (shown && shown !== path) states.set(shown, current.state)
     shown = path
     for (const p of [...states.keys()]) {
@@ -179,6 +257,8 @@ export function Editor(props: Props) {
     states.set(path, state)
     current.setState(state)
     current.focus()
+    // A reopened tab returns to its saved scroll offset.
+    current.scrollDOM.scrollTop = store.tabs.find((t) => t.path === path)?.scroll ?? 0
     const head = state.selection.main.head
     const line = state.doc.lineAt(head)
     props.onCursor(line.number, head - line.from + 1)
@@ -246,7 +326,10 @@ export function Editor(props: Props) {
     },
   )
 
-  onCleanup(() => view?.destroy())
+  onCleanup(() => {
+    view?.scrollDOM.removeEventListener('scroll', onScroll)
+    view?.destroy()
+  })
 
   return <div class="min-h-0 min-w-0 flex-1" ref={host} />
 }

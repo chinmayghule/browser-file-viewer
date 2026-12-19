@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
-import { actions, store } from '../state/store'
+import { actions, isDirty, store } from '../state/store'
 import type { Entry } from '../lib/api'
-import { FileIcon, FolderIcon } from './FileIcon'
+import { flattenTree, topLevelPaths, type TreeRow } from '../lib/tree'
+import { Row } from './TreeRow'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 
@@ -10,155 +11,20 @@ const OVERSCAN = 10
 // A private type keeps tree drags apart from tab drags (plain text).
 const PATH_MIME = 'application/x-bfv-path'
 
-type Row = { entry: Entry; depth: number }
+type Row = TreeRow
 
-/** True when a row would render identically, so its DOM can be kept. */
-const sameEntry = (a: Entry, b: Entry) =>
-  a.name === b.name && a.dir === b.dir && a.size === b.size && a.mtime === b.mtime
+type SelectMode = 'replace' | 'toggle' | 'range'
 
 type PendingMove = { from: string; to: string; rename: boolean }
-
-function visibleRows(entries: Record<string, Entry[]>, expanded: Record<string, boolean>): Row[] {
-  const rows: Row[] = []
-  const walk = (path: string, depth: number) => {
-    for (const entry of entries[path] ?? []) {
-      rows.push({ entry, depth })
-      if (entry.dir && expanded[entry.path]) walk(entry.path, depth + 1)
-    }
-  }
-  walk('', 0)
-  return rows
-}
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('')
 const baseName = (path: string) => path.split('/').pop() ?? path
 const hasPathData = (transfer: DataTransfer | null) => !!transfer && Array.from(transfer.types).includes(PATH_MIME)
 
-// Inline SVG icons from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.
-function PencilIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      class="size-3"
-      aria-hidden="true"
-    >
-      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-      <path d="m15 5 4 4" />
-    </svg>
-  )
-}
-
-type RowProps = {
-  row: Row
-  active: boolean
-  tabbable: boolean
-  renaming: boolean
-  renameValue: string
-  dropTarget: boolean
-  onActivate: () => void
-  onFocus: () => void
-  onStartRename: () => void
-  onRenameInput: (value: string) => void
-  onCommitRename: () => void
-  onCancelRename: () => void
-  onDragStart: (e: DragEvent) => void
-  onDragOver: (e: DragEvent) => void
-  onDragLeave: (e: DragEvent) => void
-  onDrop: (e: DragEvent) => void
-  onDragEnd: () => void
-}
-
-function Row(props: RowProps) {
-  const entry = () => props.row.entry
-  const isDir = () => entry().dir
-  const expanded = () => !!store.expanded[entry().path]
-
-  return (
-    <div
-      class={`group mx-1 flex h-6 cursor-pointer items-center gap-1 overflow-hidden rounded-sm px-1.5 whitespace-nowrap select-none hover:bg-accent focus:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset${
-        props.active ? ' bg-secondary' : ''
-      }${props.dropTarget ? ' bg-accent ring-1 ring-ring ring-inset' : ''}`}
-      style={{ 'padding-left': `${8 + props.row.depth * 12}px` }}
-      role="treeitem"
-      aria-expanded={isDir() ? (expanded() ? 'true' : 'false') : undefined}
-      aria-selected={props.active ? 'true' : 'false'}
-      tabindex={props.tabbable ? '0' : '-1'}
-      data-tree-path={entry().path}
-      draggable={props.renaming ? 'false' : 'true'}
-      onClick={props.onActivate}
-      onFocus={props.onFocus}
-      onDragStart={props.onDragStart}
-      onDragOver={props.onDragOver}
-      onDragLeave={props.onDragLeave}
-      onDrop={props.onDrop}
-      onDragEnd={props.onDragEnd}
-    >
-      <span class="inline-block w-3 flex-none text-center text-muted-foreground">
-        {isDir() ? (expanded() ? '\u25be' : '\u25b8') : ''}
-      </span>
-      <Show when={isDir()} fallback={<FileIcon path={entry().path} class="size-3.5" />}>
-        <FolderIcon />
-      </Show>
-
-      <Show
-        when={props.renaming}
-        fallback={<span class="min-w-0 truncate text-xs">{entry().name}</span>}
-      >
-        <input
-          class="h-5 min-w-0 flex-1 rounded-sm border border-input bg-background px-1 text-xs outline-none focus-visible:border-ring"
-          aria-label={`Rename ${entry().name}`}
-          value={props.renameValue}
-          ref={(el) =>
-            queueMicrotask(() => {
-              el.focus()
-              el.select()
-            })
-          }
-          onInput={(e) => props.onRenameInput(e.currentTarget.value)}
-          onClick={(e) => e.stopPropagation()}
-          onBlur={props.onCancelRename}
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            if (e.key === 'Enter') {
-              // Without preventDefault the keyup lands on whatever the
-              // confirmation dialog focuses and activates it.
-              e.preventDefault()
-              props.onCommitRename()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              props.onCancelRename()
-            }
-          }}
-        />
-      </Show>
-
-      <Show when={!props.renaming}>
-        <button
-          type="button"
-          class="ml-auto hidden size-4 flex-none place-items-center rounded-sm text-muted-foreground hover:bg-border hover:text-foreground group-hover:grid focus-visible:grid"
-          aria-label={`Rename ${entry().name}`}
-          title="Rename (F2)"
-          draggable="false"
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onStartRename()
-          }}
-        >
-          <PencilIcon />
-        </button>
-      </Show>
-    </div>
-  )
-}
-
 /** Fixed-row-height windowed tree with inline rename, drag-and-drop move and keyboard navigation. */
 export function Tree() {
   let container: HTMLDivElement | undefined
+  let bar: HTMLDivElement | undefined
   const [scrollTop, setScrollTop] = createSignal(0)
   const [height, setHeight] = createSignal(600)
   const [focusedPath, setFocusedPath] = createSignal('')
@@ -166,22 +32,25 @@ export function Tree() {
   const [renameValue, setRenameValue] = createSignal('')
   const [dropTarget, setDropTarget] = createSignal<string | null>(null)
   const [pending, setPending] = createSignal<PendingMove | null>(null)
+  const [pendingDelete, setPendingDelete] = createSignal<string[] | null>(null)
 
   // Reuse Row objects for unchanged entries: <For> keys by identity, so an
-  // expansion or a watcher refresh must not remount (and blur) the rows that
-  // stayed. Entry identity alone is not enough - a re-listing builds new
-  // entry objects - so compare what the row actually shows.
+  // expansion or a watcher refresh (fresh Entry objects for the same files)
+  // must not remount - and blur - the rows that stayed.
   let previousRows: Row[] = []
+  const sameEntry = (a: Entry, b: Entry) =>
+    a.path === b.path && a.name === b.name && a.dir === b.dir && a.mtime === b.mtime
   const rows = createMemo(() => {
-    const next = visibleRows(store.entries, store.expanded)
+    const next = flattenTree(store.entries, store.expanded)
     const before = new Map(previousRows.map((r) => [r.entry.path, r]))
     const stable = next.map((r) => {
       const old = before.get(r.entry.path)
-      return old && old.depth === r.depth && sameEntry(old.entry, r.entry) ? old : r
+      return old && sameEntry(old.entry, r.entry) && old.depth === r.depth ? old : r
     })
     previousRows = stable
     return stable
   })
+  const selectedSet = createMemo(() => new Set(store.selected))
   const start = () => Math.max(0, Math.floor(scrollTop() / ROW_HEIGHT) - OVERSCAN)
   const end = () => Math.min(rows().length, Math.ceil((scrollTop() + height()) / ROW_HEIGHT) + OVERSCAN)
 
@@ -235,8 +104,30 @@ export function Tree() {
     })
   }
 
-  const activate = (entry: Entry) => {
+  // A click anywhere outside the tree (editor, tabs, ...) drops the selection.
+  createEffect(
+    () => true,
+    () => {
+      const onPointerDown = (e: PointerEvent) => {
+        const target = e.target as Node
+        if (container?.contains(target) || bar?.contains(target)) return
+        if (store.selected.length) actions.clearSelection()
+      }
+      document.addEventListener('pointerdown', onPointerDown)
+      return () => document.removeEventListener('pointerdown', onPointerDown)
+    },
+  )
+
+  const activate = (entry: Entry, e: MouseEvent) => {
+    const mode: SelectMode = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace'
     setFocusedPath(entry.path)
+    actions.selectEntry(entry.path, mode)
+    // Modifier clicks only change the selection; a plain click opens too.
+    if (mode !== 'replace') return
+    open(entry)
+  }
+
+  const open = (entry: Entry) => {
     void (entry.dir ? actions.toggleDir(entry.path) : actions.openFile(entry.path))
   }
 
@@ -245,6 +136,17 @@ export function Tree() {
     if (!list.length) return
     const current = list.findIndex((r) => r.entry.path === focusedPath())
     const index = Math.max(0, Math.min(list.length - 1, (current < 0 ? 0 : current) + delta))
+    actions.selectEntry(list[index].entry.path, 'replace')
+    focusPath(list[index].entry.path)
+  }
+
+  /** Shift+Arrow: grows the selection from the anchor to the next row. */
+  const extendFocus = (delta: number) => {
+    const list = rows()
+    if (!list.length) return
+    const current = list.findIndex((r) => r.entry.path === focusedPath())
+    const index = Math.max(0, Math.min(list.length - 1, (current < 0 ? 0 : current) + delta))
+    actions.selectEntry(list[index].entry.path, 'range')
     focusPath(list[index].entry.path)
   }
 
@@ -291,6 +193,22 @@ export function Tree() {
     )
   }
 
+  /** Asks before anything leaves the project; the dialog offers trash or permanent. */
+  const requestDelete = (paths: string[]) => {
+    const targets = topLevelPaths(paths)
+    if (targets.length) setPendingDelete(targets)
+  }
+
+  const confirmDelete = (permanent: boolean) => {
+    const paths = pendingDelete()
+    setPendingDelete(null)
+    if (paths) void actions.deleteEntries(paths, permanent)
+  }
+
+  /** Open tabs with unsaved edits that a delete of paths would close. */
+  const dirtyTabs = (paths: string[]) =>
+    store.tabs.filter((t) => isDirty(t) && paths.some((p) => t.path === p || t.path.startsWith(`${p}/`))).length
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (renaming()) return
     if (!(e.target as HTMLElement).dataset?.treePath) return
@@ -301,11 +219,24 @@ export function Tree() {
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        moveFocus(1)
+        if (e.shiftKey) extendFocus(1)
+        else moveFocus(1)
         break
       case 'ArrowUp':
         e.preventDefault()
-        moveFocus(-1)
+        if (e.shiftKey) extendFocus(-1)
+        else moveFocus(-1)
+        break
+      case 'Escape':
+        e.preventDefault()
+        actions.clearSelection()
+        break
+      case 'a':
+      case 'A':
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          actions.selectAll()
+        }
         break
       case 'Home':
         e.preventDefault()
@@ -329,11 +260,16 @@ export function Tree() {
         break
       case 'Enter':
         e.preventDefault()
-        activate(row.entry)
+        open(row.entry)
         break
       case 'F2':
         e.preventDefault()
         startRename(row.entry.path)
+        break
+      case 'Delete':
+      case 'Backspace':
+        e.preventDefault()
+        requestDelete(store.selected.length ? store.selected : [row.entry.path])
         break
     }
   }
@@ -344,6 +280,7 @@ export function Tree() {
         class={`min-h-0 flex-1 overflow-auto${dropTarget() === '' ? ' ring-1 ring-ring ring-inset' : ''}`}
         role="tree"
         aria-label="Project files"
+        aria-multiselectable="true"
         ref={container}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
@@ -372,11 +309,12 @@ export function Tree() {
                 <Row
                   row={row}
                   active={store.active === row.entry.path}
+                  selected={selectedSet().has(row.entry.path)}
                   tabbable={tabbable() === row.entry.path}
                   renaming={renaming() === row.entry.path}
                   renameValue={renameValue()}
                   dropTarget={dropTarget() === row.entry.path}
-                  onActivate={() => activate(row.entry)}
+                  onActivate={(e) => activate(row.entry, e)}
                   onFocus={() => setFocusedPath(row.entry.path)}
                   onStartRename={() => startRename(row.entry.path)}
                   onRenameInput={setRenameValue}
@@ -390,8 +328,9 @@ export function Tree() {
                     if (!hasPathData(e.dataTransfer)) return
                     e.preventDefault()
                     e.stopPropagation()
-                    if (e.dataTransfer) e.dataTransfer.dropEffect = row.entry.dir ? 'move' : 'none'
-                    setDropTarget(row.entry.dir ? row.entry.path : null)
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+                    // A file row is a target too: its parent directory is.
+                    setDropTarget(row.entry.dir ? row.entry.path : parentOf(row.entry.path))
                   }}
                   onDragLeave={(e) => {
                     const next = e.relatedTarget as Node | null
@@ -402,9 +341,13 @@ export function Tree() {
                     e.preventDefault()
                     e.stopPropagation()
                     setDropTarget(null)
-                    if (!row.entry.dir) return
                     const from = e.dataTransfer?.getData(PATH_MIME)
-                    if (from) requestMove(from, `${row.entry.path}/${baseName(from)}`)
+                    if (!from) return
+                    // Dropping on a folder moves into it; dropping on a file
+                    // moves next to it - that is how an entry gets back to
+                    // the root when every root row is a file.
+                    const parent = row.entry.dir ? row.entry.path : parentOf(row.entry.path)
+                    requestMove(from, parent ? `${parent}/${baseName(from)}` : baseName(from))
                   }}
                   onDragEnd={() => setDropTarget(null)}
                 />
@@ -416,6 +359,67 @@ export function Tree() {
           <div class="p-2 text-muted-foreground">empty project</div>
         </Show>
       </div>
+
+      <Show when={store.selected.length > 0}>
+        <div
+          ref={bar}
+          class="flex h-8 flex-none items-center gap-2 border-t border-border px-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span class="min-w-0 flex-1 truncate">
+            {store.selected.length} selected
+          </span>
+          <Button variant="destructive" size="sm" onClick={() => requestDelete(store.selected)}>
+            Delete
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => actions.clearSelection()}>
+            Clear
+          </Button>
+        </div>
+      </Show>
+
+      <Dialog
+        open={pendingDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+      >
+        <DialogContent class="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              Delete {pendingDelete()?.length === 1 ? 'this item' : `${pendingDelete()?.length ?? 0} items`}?
+            </DialogTitle>
+            <DialogDescription>
+              They move to this project's trash, so you can undo. Delete permanently removes them from disk instead.
+            </DialogDescription>
+          </DialogHeader>
+          <ul class="max-h-48 overflow-auto rounded-sm border border-border text-xs">
+            <For each={pendingDelete() ?? []}>
+              {(path) => (
+                <li class="truncate px-2 py-0.5 font-mono" title={path}>
+                  {path}
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={dirtyTabs(pendingDelete() ?? []) > 0}>
+            <p class="text-xs text-[var(--danger)]">
+              {dirtyTabs(pendingDelete() ?? [])} open tab(s) with unsaved changes will close.
+            </p>
+          </Show>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => confirmDelete(true)}>
+              Delete permanently
+            </Button>
+            <Button size="sm" onClick={() => confirmDelete(false)}>
+              Move to trash
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={pending() !== null}

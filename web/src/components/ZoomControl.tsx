@@ -9,7 +9,7 @@ type Props = {
 }
 
 const CONTROL =
-  'flex size-5 items-center justify-center rounded-sm text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40 cursor-pointer'
+  'flex size-5 items-center justify-center rounded-sm text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 cursor-pointer'
 
 /** Per-file zoom: [+ ] [ 75% ] [-], percentage editable in place. */
 export function ZoomControl(props: Props) {

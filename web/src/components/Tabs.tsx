@@ -1,5 +1,7 @@
 import { createEffect, createSignal, For, Show } from 'solid-js'
 import { actions, isDirty, store } from '../state/store'
+import { motionEnabled } from '../lib/motion'
+import { narrow } from '../lib/media'
 import { FileIcon } from './FileIcon'
 
 const TAB_SCROLL_STEP = 200
@@ -62,7 +64,7 @@ function CloseIcon() {
 }
 
 const ICON_BUTTON =
-  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40'
+  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50'
 
 /** Open-file tabs: sidebar toggle, draggable tabs, overflow arrows and horizontal wheel scroll. */
 export function Tabs() {
@@ -127,16 +129,24 @@ export function Tabs() {
     },
   )
 
-  const scrollStrip = (delta: number) => strip?.scrollBy({ left: delta, behavior: 'smooth' })
+  const scrollStrip = (delta: number) =>
+    strip?.scrollBy({ left: delta, behavior: motionEnabled() ? 'smooth' : 'auto' })
+  const sidebarRight = () => store.settings.sidebarSide === 'right'
 
   return (
     <div class="flex items-stretch border-b border-border bg-sidebar text-xs">
-      <div class="flex flex-none items-center px-1">
+      {/* The toggle lives on the sidebar's edge, whichever side that is, so it
+          reads as part of the sidebar instead of a stray left-side control. */}
+      <div
+        class={`flex flex-none items-center border-border px-1 ${
+          sidebarRight() ? 'order-last border-l' : 'border-r'
+        }`}
+      >
         <button
           type="button"
           class={ICON_BUTTON}
           aria-label="Toggle sidebar"
-          aria-pressed={store.sidebarOpen ? 'true' : 'false'}
+          aria-pressed={(narrow() ? store.drawerOpen : store.sidebarOpen) ? 'true' : 'false'}
           title={`Toggle sidebar (${store.settings.shortcuts.sidebar})`}
           onClick={() => actions.toggleSidebar()}
         >

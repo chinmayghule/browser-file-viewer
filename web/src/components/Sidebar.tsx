@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js'
 import { actions, store } from '../state/store'
+import { narrow } from '../lib/media'
 import { formatShortcut } from '../lib/shortcuts'
 import { Search } from './Search'
 import { Tree } from './Tree'
@@ -100,7 +101,7 @@ function CloseIcon() {
 }
 
 const ICON_BUTTON =
-  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40'
+  'grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50'
 
 /** The project name: the basename of the served root, '/' for the filesystem root. */
 function projectName(): string {
@@ -168,12 +169,12 @@ export function Sidebar() {
         <button
           type="button"
           class="flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-label="Hide sidebar"
-          title={`Hide sidebar (${formatShortcut(store.settings.shortcuts.sidebar)})`}
+          aria-label={narrow() ? 'Close sidebar' : 'Hide sidebar'}
+          title={`${narrow() ? 'Close sidebar' : 'Hide sidebar'} (${formatShortcut(store.settings.shortcuts.sidebar)})`}
           onClick={() => actions.toggleSidebar()}
         >
           <PanelIcon />
-          Hide sidebar
+          {narrow() ? 'Close sidebar' : 'Hide sidebar'}
         </button>
         <span class="pr-1 font-mono text-[11px] text-muted-foreground" aria-hidden="true">
           {formatShortcut(store.settings.shortcuts.sidebar)}

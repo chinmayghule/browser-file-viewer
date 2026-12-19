@@ -49,6 +49,9 @@ const LANGUAGE_BY_FILENAME: Record<string, string> = {
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx'])
 
+/** Images the viewer can preview: SVG is text, the rest stream as bytes. */
+const IMAGE_EXTENSIONS = new Set(['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico'])
+
 const BINARY_EXTENSIONS = new Set([
   // images
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'tif', 'tiff', 'heic', 'heif',
@@ -97,6 +100,22 @@ export function isBinaryPath(path: string): boolean {
   return extension !== undefined && BINARY_EXTENSIONS.has(extension)
 }
 
+/** True for every image the viewer previews, SVG included. */
+export function isImagePath(path: string): boolean {
+  const extension = extensionOf(path)
+  return extension !== undefined && IMAGE_EXTENSIONS.has(extension)
+}
+
+/** SVG is text, so its preview can keep a code view next to it. */
+export function isSvgPath(path: string): boolean {
+  return extensionOf(path) === 'svg'
+}
+
+/** Raster images have no text view: the preview is the only view. */
+export function isRasterImagePath(path: string): boolean {
+  return isImagePath(path) && !isSvgPath(path)
+}
+
 export type FileIconKind = 'markdown' | 'code' | 'data' | 'media' | 'text'
 
 const DATA_LANGUAGES = new Set(['json', 'yaml', 'sql', 'diff'])
@@ -104,7 +123,7 @@ const DATA_LANGUAGES = new Set(['json', 'yaml', 'sql', 'diff'])
 /** Coarse category that decides an icon's color. */
 export function fileIconKindForPath(path: string): FileIconKind {
   if (isMarkdownPath(path)) return 'markdown'
-  if (isBinaryPath(path)) return 'media'
+  if (isImagePath(path) || isBinaryPath(path)) return 'media'
   const language = languageForPath(path)
   if (!language) return 'text'
   return DATA_LANGUAGES.has(language) ? 'data' : 'code'

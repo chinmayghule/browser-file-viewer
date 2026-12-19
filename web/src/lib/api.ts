@@ -110,6 +110,12 @@ export class Api {
     return url.toString()
   }
 
+  /** Same-origin URL for a file's raw bytes (/api/raw), for image sources. */
+  rawURL(path: string): string {
+    const query = new URLSearchParams({ path, token: this.token })
+    return `/api/raw?${query.toString()}`
+  }
+
   async read(path: string): Promise<string> {
     const res = await this.request(`/api/file?path=${encodeURIComponent(path)}`)
     return res.text()

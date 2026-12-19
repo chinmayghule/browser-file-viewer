@@ -35,14 +35,17 @@ export function Tree() {
   const [pendingDelete, setPendingDelete] = createSignal<string[] | null>(null)
 
   // Reuse Row objects for unchanged entries: <For> keys by identity, so an
-  // expansion must not remount (and blur) the rows that stayed.
+  // expansion or a watcher refresh (fresh Entry objects for the same files)
+  // must not remount - and blur - the rows that stayed.
   let previousRows: Row[] = []
+  const sameEntry = (a: Entry, b: Entry) =>
+    a.path === b.path && a.name === b.name && a.dir === b.dir && a.mtime === b.mtime
   const rows = createMemo(() => {
     const next = flattenTree(store.entries, store.expanded)
     const before = new Map(previousRows.map((r) => [r.entry.path, r]))
     const stable = next.map((r) => {
       const old = before.get(r.entry.path)
-      return old && old.entry === r.entry && old.depth === r.depth ? old : r
+      return old && sameEntry(old.entry, r.entry) && old.depth === r.depth ? old : r
     })
     previousRows = stable
     return stable

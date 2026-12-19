@@ -6,7 +6,7 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Slider } from '~/components/ui/slider'
-import { APP_ZOOM, FONT_SIZE, READING_FONT_STACKS, SIDEBAR_WIDTH } from '../lib/constants'
+import { APP_ZOOM, FONT_SIZE, INDENT_SIZES, READING_FONT_STACKS, SIDEBAR_WIDTH } from '../lib/constants'
 import { DEFAULT_SHORTCUTS, formatShortcut, shortcutFromEvent, type ShortcutAction } from '../lib/shortcuts'
 
 const THEME_OPTIONS: { value: SettingsType['theme']; label: string }[] = [
@@ -16,8 +16,20 @@ const THEME_OPTIONS: { value: SettingsType['theme']; label: string }[] = [
 ]
 
 const FONT_FAMILIES: { value: SettingsType['fontFamily']; label: string }[] = [
+  { value: 'cascadia', label: 'Cascadia Code' },
   { value: 'inter', label: 'Inter' },
   { value: 'system', label: 'System' },
+]
+
+const INDENT_STYLES: { value: SettingsType['indentStyle']; label: string }[] = [
+  { value: 'auto', label: 'Auto (from file)' },
+  { value: 'spaces', label: 'Spaces' },
+  { value: 'tabs', label: 'Tabs' },
+]
+
+const INDENT_SIZE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  ...INDENT_SIZES.map((size) => ({ value: String(size), label: String(size) })),
 ]
 
 const READING_FONTS: { value: SettingsType['readingFont']; label: string }[] = [
@@ -29,6 +41,12 @@ const READING_FONTS: { value: SettingsType['readingFont']; label: string }[] = [
 const SIDEBAR_SIDES: { value: SettingsType['sidebarSide']; label: string }[] = [
   { value: 'left', label: 'Left' },
   { value: 'right', label: 'Right' },
+]
+
+const MOTION_OPTIONS: { value: SettingsType['motion']; label: string }[] = [
+  { value: 'system', label: 'Follow system' },
+  { value: 'reduce', label: 'Reduce motion' },
+  { value: 'full', label: 'Full motion' },
 ]
 
 const SHORTCUT_GROUPS: { title: string; items: { action: ShortcutAction; label: string }[] }[] = [
@@ -172,6 +190,25 @@ export function Settings() {
             </Select>
           </Field>
 
+          <Field label="Motion">
+            <Select
+              value={s().motion}
+              items={MOTION_OPTIONS}
+              onValueChange={(value) => {
+                if (value) actions.setSetting('motion', value as SettingsType['motion'])
+              }}
+            >
+              <SelectTrigger class="w-full" aria-label="Motion">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <For each={MOTION_OPTIONS}>
+                  {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
+                </For>
+              </SelectContent>
+            </Select>
+          </Field>
+
           <Field label="App zoom" value={`${Math.round(s().zoom * 100)}%`}>
             <Slider
               aria-label="App zoom"
@@ -194,7 +231,7 @@ export function Settings() {
             />
           </Field>
 
-          <Field label="Interface font">
+          <Field label="Editor font">
             <Select
               value={s().fontFamily}
               items={FONT_FAMILIES}
@@ -202,11 +239,50 @@ export function Settings() {
                 if (value) actions.setSetting('fontFamily', value as SettingsType['fontFamily'])
               }}
             >
-              <SelectTrigger class="w-full" aria-label="Interface font">
+              <SelectTrigger class="w-full" aria-label="Editor font">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <For each={FONT_FAMILIES}>
+                  {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
+                </For>
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field label="Indent with">
+            <Select
+              value={s().indentStyle}
+              items={INDENT_STYLES}
+              onValueChange={(value) => {
+                if (value) actions.setSetting('indentStyle', value as SettingsType['indentStyle'])
+              }}
+            >
+              <SelectTrigger class="w-full" aria-label="Indent with">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <For each={INDENT_STYLES}>
+                  {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
+                </For>
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field label="Indent size">
+            <Select
+              value={String(s().indentSize)}
+              items={INDENT_SIZE_OPTIONS}
+              onValueChange={(value) => {
+                if (!value) return
+                actions.setSetting('indentSize', value === 'auto' ? 'auto' : (Number(value) as SettingsType['indentSize']))
+              }}
+            >
+              <SelectTrigger class="w-full" aria-label="Indent size">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <For each={INDENT_SIZE_OPTIONS}>
                   {(option) => <SelectItem value={option.value}>{option.label}</SelectItem>}
                 </For>
               </SelectContent>
@@ -288,8 +364,7 @@ export function Settings() {
           </div>
         </div>
 
-        {/* bg-muted is shadowed by an app alias, so the band uses accent. */}
-        <DialogFooter class="bg-accent/50">
+        <DialogFooter>
           <Button variant="outline" onClick={() => actions.resetSettings()}>
             Reset to defaults
           </Button>

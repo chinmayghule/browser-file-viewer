@@ -1,0 +1,40 @@
+/* Reduce-motion preference: the app setting (data-motion on <html>) or
+   the OS media query switches UI motion off app-wide. */
+
+/* Motion preference: an explicit app choice (data-motion on <html>) wins
+   over the OS setting; "system" leaves the media query in charge. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) {
+    --motion-duration: 0ms;
+  }
+}
+
+:root[data-motion='reduce'] {
+  --motion-duration: 0ms;
+}
+
+:root[data-motion='full'] {
+  --motion-duration: 150ms;
+}
+
+/* App-wide switch: no animation, transition or smooth scroll when motion is
+   reduced, including the generated component animations. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) *,
+  :root:not([data-motion='full']) *::before,
+  :root:not([data-motion='full']) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

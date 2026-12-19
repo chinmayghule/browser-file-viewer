@@ -9,8 +9,11 @@ import { ViewerHeader } from './components/ViewerHeader'
 import { EmptyState } from './components/EmptyState'
 import { Settings } from './components/Settings'
 import { Home } from './components/Home'
+import { QuickOpen } from './components/QuickOpen'
+import { Spotlight } from './components/Spotlight'
+import { NewFileDialog } from './components/NewFileDialog'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
-import { matchesShortcut, type ShortcutAction } from './lib/shortcuts'
+import { matchesShortcut, SAVE_ALIAS, type ShortcutAction } from './lib/shortcuts'
 
 /** True while focus is in a field or the editor: app zoom must not fire there. */
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -52,8 +55,30 @@ export default function App() {
           if (store.active) actions.closeTab(store.active)
           return
         }
+        if (hit('quickOpen')) {
+          actions.toggleQuickOpen()
+          return
+        }
+        if (hit('spotlight')) {
+          actions.toggleSpotlight()
+          return
+        }
+        if (hit('newFile')) {
+          actions.toggleNewFile()
+          return
+        }
+        if (hit('reopenTab')) {
+          void actions.reopenClosedTab()
+          return
+        }
+        // Ctrl+S stays a save alias whatever the rebindable map says.
+        if (hit('save') || matchesShortcut(e, SAVE_ALIAS)) {
+          e.preventDefault()
+          if (store.active) void actions.save(store.active)
+          return
+        }
         if (hit('search')) {
-          document.querySelector<HTMLInputElement>('.search-input')?.focus()
+          actions.focusSearch()
           return
         }
         if (hit('settings')) {
@@ -213,7 +238,6 @@ export default function App() {
                                   openTabs={store.tabs.map((t) => t.path)}
                                   zoom={tab().zoom}
                                   onChange={actions.setDoc}
-                                  onSave={(p) => void actions.save(p)}
                                   onCursor={(line, col) => actions.setCursor(line, col)}
                                 />
                               }
@@ -237,6 +261,9 @@ export default function App() {
         </Show>
       </Show>
       <Settings />
+      <QuickOpen />
+      <Spotlight />
+      <NewFileDialog />
     </>
   )
 }

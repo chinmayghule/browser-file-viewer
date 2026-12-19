@@ -1,9 +1,9 @@
 // All client state: the lazily loaded tree, open tabs and the active file.
 
 import { createEffect, createRoot, createStore } from 'solid-js'
-import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
+import { Api, type Entry, type FsEvent, type IndexEntry, type Match, takeToken } from '../lib/api'
 import { APP_ZOOM, DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
-import { DEFAULT_SHORTCUTS, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
+import { DEFAULT_SHORTCUTS, mergeShortcuts, type ShortcutAction, type Shortcuts } from '../lib/shortcuts'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -32,6 +32,10 @@ type State = {
   active: string | null
   status: string
   searchResults: Match[]
+  /** The content-search query; non-empty means the sidebar shows results, not the tree. */
+  searchQuery: string
+  /** A content search is streaming results right now. */
+  searching: boolean
   rootPath: string
   /** Home screen shown over an open project (the sidebar header's home button). */
   homeOpen: boolean
@@ -46,6 +50,26 @@ type State = {
   cursor: { line: number; col: number }
   /** Whether the sidebar is shown (Ctrl+B). */
   sidebarOpen: boolean
+  /** The quick-open palette overlay is shown. */
+  quickOpen: boolean
+  /** The Spotlight command palette is shown. */
+  spotlightOpen: boolean
+  /** The "new file" path prompt is shown. */
+  newFileOpen: boolean
+  /** Recently closed tabs, newest last, for reopen (Alt+Shift+T). */
+  closedTabs: { path: string; mode: Tab['mode'] }[]
+  /** Bumped to ask the search input to take focus. */
+  searchFocusRequest: number
+  /** Every file and folder of the current root, streamed from /api/files. */
+  quickIndex: IndexEntry[]
+  /** Root the index belongs to; entries from another root are never ranked. */
+  quickIndexRoot: string
+  /** The index may be missing entries after creates/renames; refresh on next open. */
+  quickIndexStale: boolean
+  /** The index stream is still arriving. */
+  quickIndexing: boolean
+  /** A search hit asked the editor to reveal this line once its tab shows. */
+  pendingReveal: { path: string; line: number } | null
 }
 
 export type Settings = {
@@ -68,8 +92,8 @@ export type Settings = {
 }
 
 const SETTINGS_KEY = 'bfv-settings'
-/** v1 was the flat Settings object; v2 wraps it with the workspace bits. */
-const SETTINGS_VERSION = 2
+/** v1 was the flat Settings object; v2 wrapped it; v3 moved shortcuts to Alt. */
+const SETTINGS_VERSION = 3
 
 const defaultSettings: Settings = {
   theme: 'system',
@@ -95,11 +119,11 @@ type PersistedSettings = {
 type RestoredSettings = Omit<PersistedSettings, 'version'>
 
 /** Fill missing fields from defaults and clamp values an old blob may hold. */
-function mergeSettings(raw?: Partial<Settings>): Settings {
+function mergeSettings(raw?: Partial<Settings>, legacyShortcuts = false): Settings {
   const merged: Settings = {
     ...defaultSettings,
     ...raw,
-    shortcuts: { ...DEFAULT_SHORTCUTS, ...raw?.shortcuts },
+    shortcuts: mergeShortcuts(raw?.shortcuts, legacyShortcuts),
   }
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback)
   merged.fontSize = clamp(finite(merged.fontSize, defaultSettings.fontSize), FONT_SIZE.min, FONT_SIZE.max)
@@ -116,11 +140,11 @@ function readSettings(): RestoredSettings {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     if (typeof parsed.settings !== 'object' || parsed.settings === null) {
       // v1 stored the flat Settings object; the new fields take their defaults.
-      return { ...fallback, settings: mergeSettings(parsed as Partial<Settings>) }
+      return { ...fallback, settings: mergeSettings(parsed as Partial<Settings>, true) }
     }
     const blob = parsed as unknown as Partial<PersistedSettings>
     return {
-      settings: mergeSettings(blob.settings),
+      settings: mergeSettings(blob.settings, (blob.version ?? 1) < SETTINGS_VERSION),
       lspEnabled: blob.lspEnabled ?? true,
       sidebarOpen: blob.sidebarOpen ?? true,
       fileZooms: blob.fileZooms ?? {},
@@ -230,6 +254,8 @@ const [state, setState] = createStore<State>({
   active: null,
   status: '',
   searchResults: [],
+  searchQuery: '',
+  searching: false,
   rootPath: '',
   homeOpen: false,
   recents: readRecents(),
@@ -239,6 +265,16 @@ const [state, setState] = createStore<State>({
   settings: restored.settings,
   cursor: { line: 1, col: 1 },
   sidebarOpen: restored.sidebarOpen,
+  quickOpen: false,
+  spotlightOpen: false,
+  newFileOpen: false,
+  closedTabs: [],
+  searchFocusRequest: 0,
+  quickIndex: [],
+  quickIndexRoot: '',
+  quickIndexStale: false,
+  quickIndexing: false,
+  pendingReveal: null,
 })
 
 /** Snapshots the settings region: settings, LSP, sidebar and per-file zooms. */
@@ -268,6 +304,13 @@ createRoot(() => {
 })
 
 let searchAbort: AbortController | undefined
+let quickAbort: AbortController | undefined
+
+/** Entries buffered before a quick-index stream flush reaches the store. */
+const INDEX_FLUSH = 500
+
+/** Closed tabs remembered for reopen (Alt+Shift+T). */
+const MAX_CLOSED_TABS = 20
 
 export const store = state
 
@@ -391,9 +434,10 @@ export const actions = {
     update({ lspEnabled: enabled })
   },
 
-  /** Opens or closes the settings panel. */
+  /** Opens or closes the settings panel; palettes close behind it. */
   toggleSettings(open?: boolean): void {
-    update({ settingsOpen: open ?? !state.settingsOpen })
+    const shown = open ?? !state.settingsOpen
+    update({ settingsOpen: shown, ...(shown ? { quickOpen: false, spotlightOpen: false } : {}) })
   },
 
   setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
@@ -552,12 +596,42 @@ export const actions = {
     setState((s) => {
       const index = s.tabs.findIndex((t) => t.path === path)
       if (index < 0) return
-      s.tabs.splice(index, 1)
+      const [closed] = s.tabs.splice(index, 1)
+      s.closedTabs = [...s.closedTabs, { path: closed.path, mode: closed.mode }].slice(-MAX_CLOSED_TABS)
       if (s.active === path) {
         const next = s.tabs[index] ?? s.tabs[index - 1]
         s.active = next?.path ?? null
       }
     })
+  },
+
+  /** Reopens the most recently closed tab (Alt+Shift+T), newest first. */
+  async reopenClosedTab(): Promise<void> {
+    while (state.closedTabs.length > 0) {
+      const last = state.closedTabs[state.closedTabs.length - 1]
+      update({ closedTabs: state.closedTabs.slice(0, -1) })
+      if (state.tabs.some((t) => t.path === last.path)) {
+        update({ active: last.path })
+        return
+      }
+      try {
+        const doc = await api.read(last.path)
+        setState((s) => {
+          s.tabs.push({
+            path: last.path,
+            doc,
+            saved: doc,
+            mode: last.mode,
+            changedOnDisk: false,
+            zoom: s.fileZooms[last.path] ?? DEFAULT_FILE_ZOOM,
+          })
+          s.active = last.path
+        })
+        return
+      } catch {
+        // deleted since it closed: try the one before
+      }
+    }
   },
 
   activate(path: string): void {
@@ -587,8 +661,134 @@ export const actions = {
     })
   },
 
-  toggleSidebar(): void {
-    update({ sidebarOpen: !state.sidebarOpen })
+  toggleSidebar(open?: boolean): void {
+    update({ sidebarOpen: open ?? !state.sidebarOpen })
+  },
+
+  /** Opens or closes the quick-open palette (Alt+P). Spotlight yields to it. */
+  toggleQuickOpen(open?: boolean): void {
+    const shown = open ?? !state.quickOpen
+    update({ quickOpen: shown, ...(shown ? { spotlightOpen: false } : {}) })
+  },
+
+  /** Opens or closes the Spotlight command palette (Alt+Shift+P). */
+  toggleSpotlight(open?: boolean): void {
+    const shown = open ?? !state.spotlightOpen
+    update({ spotlightOpen: shown, ...(shown ? { quickOpen: false } : {}) })
+  },
+
+  /** Opens or closes the new-file path prompt (Alt+T). */
+  toggleNewFile(open?: boolean): void {
+    update({ newFileOpen: open ?? !state.newFileOpen })
+  },
+
+  /** Shows the sidebar and asks the search input to take focus (Alt+Shift+F). */
+  focusSearch(): void {
+    update({ sidebarOpen: true, searchFocusRequest: state.searchFocusRequest + 1 })
+  },
+
+  /**
+   * Creates an empty file through the save endpoint and opens it (Alt+T).
+   * An existing path is opened, never overwritten; missing parents are an
+   * error the status bar reports.
+   */
+  async createFile(path: string): Promise<boolean> {
+    path = path.trim().replace(/^\/+/, '')
+    if (!path) return false
+    const parent = parentOf(path)
+    const name = path.split('/').pop() ?? path
+    try {
+      const entries = await api.list(parent)
+      const existing = entries.find((e) => e.name === name)
+      if (existing) {
+        if (existing.dir) {
+          update({ status: `${path} is a folder` })
+          return false
+        }
+        await actions.openFile(path)
+        return true
+      }
+      await api.save(path, '')
+      await actions.openFile(path)
+      if (parent) await actions.expandFolder(parent)
+      update({ status: `created ${path}` })
+      return true
+    } catch (err) {
+      update({ status: `create ${path} failed: ${(err as Error).message}` })
+      return false
+    }
+  },
+
+  /**
+   * Streams the project index into the store for quick open. Cached per root
+   * until a create/rename makes it stale; force re-walks.
+   */
+  async ensureQuickIndex(force = false): Promise<void> {
+    const root = state.rootPath
+    if (!root) return
+    if (!force && state.quickIndexRoot === root && !state.quickIndexStale && state.quickIndex.length > 0) return
+    quickAbort?.abort()
+    const ctrl = new AbortController()
+    quickAbort = ctrl
+    // A newer fetch, a root switch or an abort makes this one irrelevant.
+    const current = () => quickAbort === ctrl && !ctrl.signal.aborted && root === state.rootPath
+    const collected: IndexEntry[] = []
+    let flushed = 0
+    const flush = () => {
+      if (flushed === collected.length || !current()) return
+      const batch = collected.slice(flushed)
+      flushed = collected.length
+      setState((s) => {
+        s.quickIndex.push(...batch)
+      })
+    }
+    setState((s) => {
+      s.quickIndex = []
+      s.quickIndexRoot = root
+      s.quickIndexStale = false
+      s.quickIndexing = true
+    })
+    try {
+      await api.files((entry) => {
+        collected.push(entry)
+        if (collected.length % INDEX_FLUSH === 0) flush()
+      }, ctrl.signal)
+      if (current()) {
+        flush()
+        update({ quickIndexStale: false, quickIndexing: false })
+      }
+    } catch {
+      // aborted or disconnected: the next open retries
+      if (current()) update({ quickIndexStale: true, quickIndexing: false })
+    }
+  },
+
+  /** Expands a folder and every ancestor so the tree shows it (quick open Enter). */
+  async expandFolder(path: string): Promise<void> {
+    const parts = path.split('/')
+    for (let i = 1; i <= parts.length; i++) {
+      const dir = parts.slice(0, i).join('/')
+      if (!state.expanded[dir]) {
+        setState((s) => {
+          s.expanded[dir] = true
+        })
+      }
+      await actions.loadDir(dir)
+    }
+  },
+
+  /** Opens a search hit and asks the editor to reveal its line. */
+  async openMatch(path: string, line: number): Promise<void> {
+    await actions.openFile(path)
+    // A rendered markdown preview cannot reveal a source line: show the editor.
+    const tab = state.tabs.find((t) => t.path === path)
+    if (tab?.mode === 'preview') actions.toggleMode(path)
+    update({ pendingReveal: { path, line } })
+  },
+
+  /** The editor consumed a reveal request. */
+  consumeReveal(): void {
+    update({ pendingReveal: null })
   },
 
   toggleMode(path: string): void {
@@ -695,6 +895,17 @@ export const actions = {
         })
       }
     }
+    // Keep the quick-open index honest: removals drop out, creates and
+    // renames (the new name is unknown here) re-walk on next open.
+    if (state.quickIndexRoot === state.rootPath && state.quickIndex.length > 0) {
+      const gone = events.filter((ev) => ev.op === 'remove' || ev.op === 'rename').map((ev) => ev.path)
+      if (gone.length) {
+        setState((s) => {
+          s.quickIndex = s.quickIndex.filter((e) => !gone.some((p) => e.path === p || e.path.startsWith(`${p}/`)))
+        })
+      }
+      if (events.some((ev) => ev.op === 'create' || ev.op === 'rename')) update({ quickIndexStale: true })
+    }
   },
 
   /** Streams search results for query, canceling the previous stream. */
@@ -702,13 +913,10 @@ export const actions = {
     searchAbort?.abort()
     searchAbort = undefined
     query = query.trim()
-    if (!query) {
-      update({ searchResults: [] })
-      return
-    }
+    update({ searchQuery: query, searchResults: [], searching: query !== '' })
+    if (!query) return
     const ctrl = new AbortController()
     searchAbort = ctrl
-    update({ searchResults: [] })
     void api
       .search(
         query,
@@ -722,6 +930,9 @@ export const actions = {
       )
       .catch(() => {
         // aborted or connection closed
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) update({ searching: false })
       })
   },
 
@@ -767,6 +978,9 @@ async function applyRoot(root: string): Promise<void> {
   }
   const generation = ++rootGeneration
   actions.persistSession()
+  quickAbort?.abort()
+  searchAbort?.abort()
+  searchAbort = undefined
   applyingRoot = true
   setState((s) => {
     s.entries = {}
@@ -774,11 +988,22 @@ async function applyRoot(root: string): Promise<void> {
     s.tabs = []
     s.active = null
     s.searchResults = []
+    s.searchQuery = ''
+    s.searching = false
     s.status = ''
     s.cursor.line = 1
     s.cursor.col = 1
     s.rootPath = root
     s.homeOpen = false
+    s.quickOpen = false
+    s.spotlightOpen = false
+    s.newFileOpen = false
+    s.closedTabs = []
+    s.quickIndex = []
+    s.quickIndexRoot = ''
+    s.quickIndexStale = false
+    s.quickIndexing = false
+    s.pendingReveal = null
   })
   recordRecent(root)
   try {

@@ -1,6 +1,8 @@
+import { Show } from 'solid-js'
 import { actions, store } from '../state/store'
 import { formatShortcut } from '../lib/shortcuts'
 import { Search } from './Search'
+import { SearchResults } from './SearchResults'
 import { Tree } from './Tree'
 
 // Inline SVG icons from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.
@@ -129,7 +131,9 @@ export function Sidebar() {
       </header>
 
       <Search />
-      <Tree />
+      <Show when={store.searchQuery.trim()} fallback={<Tree />}>
+        <SearchResults />
+      </Show>
 
       <footer class="flex h-8 flex-none items-center justify-between border-t border-border px-1.5">
         <button

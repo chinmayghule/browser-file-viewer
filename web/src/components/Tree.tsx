@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { actions, store } from '../state/store'
 import type { Entry } from '../lib/api'
-import { FileIcon } from './FileIcon'
+import { FileIcon, FolderIcon } from './FileIcon'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 
@@ -31,23 +31,6 @@ const baseName = (path: string) => path.split('/').pop() ?? path
 const hasPathData = (transfer: DataTransfer | null) => !!transfer && Array.from(transfer.types).includes(PATH_MIME)
 
 // Inline SVG icons from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.
-function FolderIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      class="size-3.5 shrink-0 text-[var(--dir)]"
-      aria-hidden="true"
-    >
-      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-    </svg>
-  )
-}
-
 function PencilIcon() {
   return (
     <svg

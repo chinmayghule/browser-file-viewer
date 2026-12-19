@@ -16,7 +16,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete'
 import { lintKeymap } from '@codemirror/lint'
 import { lspExtensionFor } from '../lib/lsp'
-import { store } from '../state/store'
+import { actions, store } from '../state/store'
 
 type Props = {
   path: string
@@ -24,7 +24,6 @@ type Props = {
   openTabs: string[]
   zoom: number
   onChange: (path: string, doc: string) => void
-  onSave: (path: string) => void
   onCursor: (line: number, col: number) => void
 }
 
@@ -112,14 +111,6 @@ export function Editor(props: Props) {
           ...completionKeymap,
           ...lintKeymap,
           indentWithTab,
-          {
-            key: 'Mod-s',
-            preventDefault: true,
-            run: () => {
-              props.onSave(path)
-              return true
-            },
-          },
         ]),
         // Language and LSP load asynchronously and are swapped in here; the
         // state itself is installed synchronously so early keystrokes land.
@@ -227,6 +218,23 @@ export function Editor(props: Props) {
       }
       states.clear()
       if (shown) show(shown, props.doc)
+    },
+  )
+
+  // A search hit asks for its line once the tab is shown; the request is
+  // consumed so it never jumps again later.
+  createEffect(
+    () => store.pendingReveal,
+    (reveal) => {
+      if (!reveal || !view || shown !== reveal.path) return
+      const doc = view.state.doc
+      const line = doc.line(Math.min(Math.max(1, reveal.line), doc.lines))
+      view.dispatch({
+        selection: { anchor: line.from },
+        effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+      })
+      view.focus()
+      actions.consumeReveal()
     },
   )
 

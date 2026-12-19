@@ -12,11 +12,32 @@ export type FsEvent = { path: string; op: string }
 
 export type Match = { path: string; line: number; text: string }
 
+/** One file or folder in the recursive quick-open index. */
+export type IndexEntry = { path: string; dir: boolean }
+
 /** One subdirectory in a browse listing. */
 export type BrowseEntry = { name: string; path: string }
 
 /** One directory level for the folder picker. */
 export type BrowseListing = { path: string; parent: string; dirs: BrowseEntry[] }
+
+/** Reads a newline-delimited JSON body, handing each parsed line to onLine. */
+async function readNDJSON(res: Response, onLine: (line: Record<string, unknown>) => void): Promise<void> {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += value
+    let nl = buf.indexOf('\n')
+    while (nl >= 0) {
+      const line = buf.slice(0, nl).trim()
+      buf = buf.slice(nl + 1)
+      if (line) onLine(JSON.parse(line) as Record<string, unknown>)
+      nl = buf.indexOf('\n')
+    }
+  }
+}
 
 export class ApiError extends Error {
   status: number
@@ -109,23 +130,17 @@ export class Api {
   /** Streams search matches as they arrive from the server. */
   async search(query: string, onMatch: (m: Match) => void, signal?: AbortSignal): Promise<void> {
     const res = await this.request(`/api/search?q=${encodeURIComponent(query)}`, { signal })
-    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
-    let buf = ''
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buf += value
-      let nl = buf.indexOf('\n')
-      while (nl >= 0) {
-        const line = buf.slice(0, nl).trim()
-        buf = buf.slice(nl + 1)
-        if (line) {
-          const parsed = JSON.parse(line)
-          if (!parsed.error) onMatch(parsed as Match)
-        }
-        nl = buf.indexOf('\n')
-      }
-    }
+    await readNDJSON(res, (parsed) => {
+      if (!parsed.error) onMatch(parsed as Match)
+    })
+  }
+
+  /** Streams the whole project index (files and folders) for quick open. */
+  async files(onEntry: (entry: IndexEntry) => void, signal?: AbortSignal): Promise<void> {
+    const res = await this.request('/api/files', { signal })
+    await readNDJSON(res, (parsed) => {
+      if (typeof parsed.path === 'string') onEntry(parsed as IndexEntry)
+    })
   }
 
   /**

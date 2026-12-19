@@ -11,6 +11,15 @@ beforeEach(() => {
   actions.setLspEnabled(true)
   if (!store.sidebarOpen) actions.toggleSidebar()
   for (const path of Object.keys(store.fileZooms)) delete store.fileZooms[path]
+  store.closedTabs = []
+  store.searchQuery = ''
+  store.searchResults = []
+  store.searching = false
+  store.quickIndex = []
+  store.quickIndexRoot = ''
+  store.quickIndexStale = false
+  store.quickIndexing = false
+  store.pendingReveal = null
   localStorage.clear()
   sessionStorage.clear()
   vi.spyOn(api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
@@ -198,7 +207,7 @@ describe('persistSettings', () => {
     actions.persistSettings()
 
     const blob = JSON.parse(localStorage.getItem('bfv-settings') ?? 'null')
-    expect(blob.version).toBe(2)
+    expect(blob.version).toBe(3)
     expect(blob.settings.shortcuts.search).toBe('Ctrl+f')
     expect(blob.settings.shortcuts.sidebar).toBe(DEFAULT_SHORTCUTS.sidebar)
     expect(blob.lspEnabled).toBe(false)
@@ -264,6 +273,34 @@ describe('settings boot', () => {
     expect(fresh.store.lspEnabled).toBe(false)
     expect(fresh.store.sidebarOpen).toBe(false)
     expect(fresh.store.fileZooms['a.txt']).toBe(1.5)
+  })
+
+  it('migrates untouched v2 Ctrl shortcuts to the Alt defaults', async () => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({
+        version: 2,
+        settings: { shortcuts: { search: 'Ctrl+p', sidebar: 'Ctrl+b', appZoomIn: 'Ctrl+=' } },
+      }),
+    )
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.shortcuts.search).toBe('Alt+Shift+f')
+    expect(fresh.store.settings.shortcuts.quickOpen).toBe('Alt+p')
+    expect(fresh.store.settings.shortcuts.sidebar).toBe('Alt+b')
+    expect(fresh.store.settings.shortcuts.appZoomIn).toBe('Alt+=')
+  })
+
+  it('keeps a v2 shortcut the user rebound themselves', async () => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({ version: 2, settings: { shortcuts: { search: 'Ctrl+f' } } }),
+    )
+    vi.resetModules()
+    const fresh = await import('./store')
+
+    expect(fresh.store.settings.shortcuts.search).toBe('Ctrl+f')
   })
 
   it('clamps out-of-range values from an old blob', async () => {
@@ -434,5 +471,132 @@ describe('moveEntry', () => {
     expect(store.expanded['proj/lib']).toBe(true)
     expect(store.expanded['proj/src']).toBeUndefined()
     expect(paths()).toEqual(['proj/lib/x.ts'])
+  })
+})
+
+describe('quick open index', () => {
+  it('streams once per root, then re-walks after a create', async () => {
+    await actions.loadInfo()
+    const files = vi.spyOn(api, 'files').mockImplementation(async (onEntry) => {
+      onEntry({ path: 'src', dir: true })
+      onEntry({ path: 'src/a.ts', dir: false })
+    })
+
+    await actions.ensureQuickIndex()
+    expect(files).toHaveBeenCalledTimes(1)
+    expect(store.quickIndex.map((e) => e.path)).toEqual(['src', 'src/a.ts'])
+    expect(store.quickIndexing).toBe(false)
+
+    // A fresh palette open reuses the cached walk.
+    await actions.ensureQuickIndex()
+    expect(files).toHaveBeenCalledTimes(1)
+
+    // A created file cannot be patched in, so the next open re-walks.
+    await actions.handleFsEvents([{ path: 'src/b.ts', op: 'create' }])
+    expect(store.quickIndexStale).toBe(true)
+    await actions.ensureQuickIndex()
+    expect(files).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops removed entries from the index', async () => {
+    await actions.loadInfo()
+    vi.spyOn(api, 'files').mockImplementation(async (onEntry) => {
+      onEntry({ path: 'gone', dir: true })
+      onEntry({ path: 'gone/x.ts', dir: false })
+      onEntry({ path: 'kept.ts', dir: false })
+    })
+    await actions.ensureQuickIndex()
+
+    await actions.handleFsEvents([{ path: 'gone', op: 'remove' }])
+
+    expect(store.quickIndex.map((e) => e.path)).toEqual(['kept.ts'])
+  })
+})
+
+describe('expandFolder', () => {
+  it('expands the folder and every ancestor, loading each listing', async () => {
+    vi.mocked(api.list).mockImplementation(async (path: string) =>
+      path === 'a' ? [{ name: 'b', path: 'a/b', dir: true, mtime: 1 }] : [],
+    )
+
+    await actions.expandFolder('a/b')
+
+    expect(store.expanded['a']).toBe(true)
+    expect(store.expanded['a/b']).toBe(true)
+    expect(api.list).toHaveBeenCalledWith('a')
+    expect(api.list).toHaveBeenCalledWith('a/b')
+  })
+})
+
+describe('closed tabs', () => {
+  it('reopens the most recently closed tab first', async () => {
+    await open('a.txt', 'b.txt')
+    actions.closeTab('a.txt')
+    actions.closeTab('b.txt')
+
+    await actions.reopenClosedTab()
+    expect(paths()).toEqual(['b.txt'])
+    await actions.reopenClosedTab()
+    expect(paths()).toEqual(['b.txt', 'a.txt'])
+  })
+
+  it('skips a closed tab whose file is gone', async () => {
+    await open('kept.txt', 'deleted.txt')
+    actions.closeTab('kept.txt')
+    actions.closeTab('deleted.txt')
+    vi.mocked(api.read).mockImplementation(async (path: string) => {
+      if (path === 'deleted.txt') throw new Error('not found')
+      return 'kept'
+    })
+
+    await actions.reopenClosedTab()
+
+    expect(paths()).toEqual(['kept.txt'])
+  })
+})
+
+describe('createFile', () => {
+  it('creates an empty file through the save endpoint and opens it', async () => {
+    const save = vi.spyOn(api, 'save').mockResolvedValue(undefined)
+
+    expect(await actions.createFile('/new/file.ts')).toBe(true)
+    expect(save).toHaveBeenCalledWith('new/file.ts', '')
+    expect(paths()).toContain('new/file.ts')
+    expect(store.active).toBe('new/file.ts')
+  })
+
+  it('opens an existing file instead of overwriting it', async () => {
+    const save = vi.spyOn(api, 'save').mockResolvedValue(undefined)
+    vi.mocked(api.list).mockResolvedValue([{ name: 'exists.ts', path: 'exists.ts', dir: false, mtime: 1 }])
+
+    expect(await actions.createFile('exists.ts')).toBe(true)
+    expect(save).not.toHaveBeenCalled()
+    expect(paths()).toContain('exists.ts')
+  })
+
+  it('reports a missing parent folder', async () => {
+    vi.spyOn(api, 'save').mockResolvedValue(undefined)
+    vi.mocked(api.list).mockRejectedValue(new Error('not found'))
+
+    expect(await actions.createFile('nope/file.ts')).toBe(false)
+    expect(store.status).toContain('failed')
+  })
+})
+
+describe('content search state', () => {
+  it('records the query, streams matches and clears', async () => {
+    vi.spyOn(api, 'search').mockImplementation(async (_query, onMatch) => {
+      onMatch({ path: 'a.ts', line: 2, text: 'needle' })
+    })
+
+    actions.search('needle')
+    expect(store.searchQuery).toBe('needle')
+    expect(store.searching).toBe(true)
+    await vi.waitFor(() => expect(store.searchResults).toHaveLength(1))
+    await vi.waitFor(() => expect(store.searching).toBe(false))
+
+    actions.search('')
+    expect(store.searchQuery).toBe('')
+    expect(store.searchResults).toEqual([])
   })
 })

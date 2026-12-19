@@ -33,6 +33,17 @@ const SIDEBAR_SIDES: { value: SettingsType['sidebarSide']; label: string }[] = [
 
 const SHORTCUT_GROUPS: { title: string; items: { action: ShortcutAction; label: string }[] }[] = [
   {
+    title: 'Files',
+    items: [
+      { action: 'quickOpen', label: 'Quick open' },
+      { action: 'search', label: 'Search in files' },
+      { action: 'newFile', label: 'New file' },
+      { action: 'save', label: 'Save file' },
+      { action: 'closeTab', label: 'Close tab' },
+      { action: 'reopenTab', label: 'Reopen closed tab' },
+    ],
+  },
+  {
     title: 'File zoom',
     items: [
       { action: 'fileZoomIn', label: 'Zoom in' },
@@ -46,10 +57,9 @@ const SHORTCUT_GROUPS: { title: string; items: { action: ShortcutAction; label: 
       { action: 'appZoomIn', label: 'Zoom in' },
       { action: 'appZoomOut', label: 'Zoom out' },
       { action: 'appZoomReset', label: 'Reset zoom' },
-      { action: 'search', label: 'Search files' },
-      { action: 'settings', label: 'Settings' },
       { action: 'sidebar', label: 'Toggle sidebar' },
-      { action: 'closeTab', label: 'Close tab' },
+      { action: 'settings', label: 'Settings' },
+      { action: 'spotlight', label: 'Spotlight' },
     ],
   },
 ]
@@ -284,7 +294,9 @@ export function Settings() {
                 </div>
               )}
             </For>
-            <p class="text-xs text-muted-foreground">Click a shortcut, then press the new keys. Escape cancels.</p>
+            <p class="text-xs text-muted-foreground">
+              Click a shortcut, then press the new keys. Escape cancels. Ctrl + S always saves.
+            </p>
           </div>
         </div>
 

@@ -24,9 +24,10 @@ function FileSearchIcon() {
 }
 
 const HINTS: { action: ShortcutAction; label: string }[] = [
+  { action: 'quickOpen', label: 'quick open' },
+  { action: 'search', label: 'search' },
   { action: 'sidebar', label: 'sidebar' },
   { action: 'settings', label: 'settings' },
-  { action: 'search', label: 'search' },
 ]
 
 /** The viewer's no-file placeholder: what to do next, with the live key bindings. */

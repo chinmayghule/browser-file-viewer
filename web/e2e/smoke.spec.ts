@@ -24,6 +24,8 @@ test.beforeAll(async () => {
   // Over the 1MB guard: rendered as escaped plain text.
   fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
   fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
+  // Multi-line fixture: a content-search hit on line 2 must reveal that line.
+  fs.writeFileSync(path.join(project, 'jump.ts'), "line one\nconst marker = 'jump-target'\nline three\n")
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
@@ -214,27 +216,127 @@ test('follows the dark theme in the editor', async ({ page }) => {
   expect(colored).toBe(true)
 })
 
-test('focuses the file search with Ctrl+P', async ({ page }) => {
+test('opens quick open with Alt+P and jumps to a file', async ({ page }) => {
   await page.goto(url)
-  await page.keyboard.press('Control+p')
+  await page.keyboard.press('Alt+p')
+  const input = page.getByRole('combobox', { name: 'Search files and folders…' })
+  await expect(input).toBeFocused()
+  await input.fill('hello')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible()
+})
+
+test('expands a folder from quick open', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+p')
+  const input = page.getByRole('combobox', { name: 'Search files and folders…' })
+  await input.fill('big')
+  // The folder itself ranks first: its name is the exact query.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('treeitem', { name: /f0\.ts/ })).toBeVisible()
+})
+
+test('closes quick open with Escape', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+p')
+  await expect(page.getByRole('combobox', { name: 'Search files and folders…' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('combobox', { name: 'Search files and folders…' })).toHaveCount(0)
+})
+
+test('focuses the file search with Alt+Shift+F', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+Shift+f')
   await expect(page.getByRole('textbox', { name: 'Search in files' })).toBeFocused()
 })
 
-test('zooms the app with Ctrl+= and resets with Ctrl+0', async ({ page }) => {
+test('searches file contents and jumps to the matched line', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+Shift+f')
+  const input = page.getByRole('textbox', { name: 'Search in files' })
+  await expect(input).toBeFocused()
+  await input.fill('jump-target')
+  const results = page.getByRole('listbox', { name: 'Search results' })
+  await expect(results).toContainText('jump.ts')
+  await results.getByRole('option').first().click()
+  await expect(page.getByRole('tab', { name: /jump\.ts/ })).toBeVisible()
+  await expect(page.locator('.cm-content')).toContainText('jump-target')
+  await expect(page.getByText(/Ln 2, Col/)).toBeVisible()
+})
+
+test('migrates stored Ctrl shortcuts to the Alt scheme', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'bfv-settings',
+      JSON.stringify({
+        version: 2,
+        settings: { shortcuts: { search: 'Ctrl+p', sidebar: 'Ctrl+b' } },
+        lspEnabled: false,
+        sidebarOpen: true,
+        fileZooms: {},
+      }),
+    )
+  })
+  await page.goto(url)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (JSON.parse(localStorage.getItem('bfv-settings') ?? '{}') as { settings?: { shortcuts?: Record<string, string> } })
+            .settings?.shortcuts,
+      ),
+    )
+    .toMatchObject({ search: 'Alt+Shift+f', quickOpen: 'Alt+p', sidebar: 'Alt+b' })
+  await page.keyboard.press('Alt+p')
+  await expect(page.getByRole('combobox', { name: 'Search files and folders…' })).toBeVisible()
+})
+
+test('creates and opens a new file with Alt+T', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+t')
+  const input = page.getByRole('textbox', { name: 'New file path' })
+  await input.fill('created-by-test.ts')
+  await input.press('Enter')
+  await expect(page.getByRole('tab', { name: /created-by-test\.ts/ })).toBeVisible()
+  expect(fs.existsSync(path.join(project, 'created-by-test.ts'))).toBe(true)
+})
+
+test('reopens a closed tab with Alt+Shift+T', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('treeitem', { name: /hello\.ts/ }).click()
+  const tab = page.getByRole('tab', { name: /hello\.ts/ })
+  await expect(tab).toBeVisible()
+  await page.keyboard.press('Alt+w')
+  await expect(tab).toHaveCount(0)
+  await page.keyboard.press('Alt+Shift+t')
+  await expect(page.getByRole('tab', { name: /hello\.ts/ })).toBeVisible()
+})
+
+test('runs commands from Spotlight with Alt+Shift+P', async ({ page }) => {
+  await page.goto(url)
+  await page.keyboard.press('Alt+Shift+p')
+  const input = page.getByRole('combobox', { name: 'Search commands…' })
+  await expect(input).toBeFocused()
+  await input.fill('settings')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toContainText('Settings')
+})
+
+test('zooms the app with Alt+= and resets with Alt+0', async ({ page }) => {
   await page.goto(url)
   const zoom = () =>
     page.evaluate(() => (JSON.parse(localStorage.getItem('bfv-settings') ?? '{}') as { settings?: { zoom?: number } }).settings?.zoom)
-  await page.keyboard.press('Control+=')
+  await page.keyboard.press('Alt+=')
   await expect.poll(zoom).toBe(1.05)
-  await page.keyboard.press('Control+0')
+  await page.keyboard.press('Alt+0')
   await expect.poll(zoom).toBe(1)
 })
 
 test('opens settings and rebinds a shortcut', async ({ page }) => {
   await page.goto(url)
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press('Alt+,')
   await expect(page.getByRole('dialog')).toBeVisible()
-  const recorder = page.getByRole('button', { name: /^Search files shortcut/ })
+  const recorder = page.getByRole('button', { name: /^Search in files shortcut/ })
   await recorder.click()
   await page.keyboard.press('Control+f')
   await expect(recorder).toHaveAccessibleName(/Ctrl \+ f/)

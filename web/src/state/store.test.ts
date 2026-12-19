@@ -414,6 +414,27 @@ describe('recents', () => {
 })
 
 describe('moveEntry', () => {
+  it('moves an entry from a folder back to the root', async () => {
+    vi.mocked(api.list).mockImplementation(async (path: string) =>
+      path === ''
+        ? [{ name: 'shared', path: 'shared', dir: true, mtime: 1 }]
+        : path === 'shared'
+          ? [{ name: '.dockerignore', path: 'shared/.dockerignore', dir: false, mtime: 1 }]
+          : [],
+    )
+    await actions.loadDir('')
+    await actions.loadDir('shared')
+    await open('shared/.dockerignore')
+
+    await actions.moveEntry('shared/.dockerignore', '.dockerignore')
+
+    expect(api.move).toHaveBeenCalledWith('shared/.dockerignore', '.dockerignore')
+    expect(store.entries['shared']).toEqual([])
+    expect(store.entries[''].map((e) => e.path)).toEqual(['shared', '.dockerignore'])
+    expect(paths()).toEqual(['.dockerignore'])
+    expect(store.active).toBe('.dockerignore')
+  })
+
   it('moves a directory with its listing, expanded state and tabs', async () => {
     vi.mocked(api.list).mockImplementation(async (path: string) =>
       path === 'proj'

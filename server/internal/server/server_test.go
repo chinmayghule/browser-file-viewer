@@ -173,6 +173,14 @@ func TestMoveEndpoint(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, "sub", "c.txt")); err != nil || string(data) != "hello" {
 		t.Fatalf("moved file = %q, %v", data, err)
 	}
+
+	// And back to the root: the destination parent is the project root itself.
+	if w := do(t, h, "POST", "/api/move?from=sub/c.txt&to=c.txt", "", auth); w.Code != http.StatusNoContent {
+		t.Fatalf("move to root = %d, want 204 (%s)", w.Code, w.Body.String())
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "c.txt")); err != nil || string(data) != "hello" {
+		t.Fatalf("file back at root = %q, %v", data, err)
+	}
 }
 
 func TestMoveEndpointErrors(t *testing.T) {

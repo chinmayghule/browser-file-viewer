@@ -1,0 +1,94 @@
+import { expect, test, type Page } from '@playwright/test'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const serverDir = path.resolve(import.meta.dirname, '../../server')
+
+let bfv: ChildProcess
+let url: string
+let project: string
+
+test.beforeAll(async () => {
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bfv-tree-bin-'))
+  const bin = path.join(binDir, 'bfv')
+  execFileSync('go', ['build', '-o', bin, './cmd/bfv'], { cwd: serverDir, stdio: 'inherit' })
+
+  project = fs.mkdtempSync(path.join(os.tmpdir(), 'bfv-tree-project-'))
+  fs.writeFileSync(path.join(project, '.dockerignore'), 'node_modules\n')
+  fs.writeFileSync(path.join(project, 'README.md'), '# project\n')
+  fs.mkdirSync(path.join(project, 'shared'))
+  fs.writeFileSync(path.join(project, 'shared', 'keep.txt'), 'keep\n')
+
+  // Rootless: the UI picks the folder, like the home spec.
+  bfv = spawn(bin, ['-open=false'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  url = await new Promise<string>((resolve, reject) => {
+    let out = ''
+    bfv.stdout!.on('data', (chunk) => {
+      out += chunk
+      const match = out.match(/open (http:\/\/\S+)/)
+      if (match) resolve(match[1])
+    })
+    bfv.on('exit', (code) => reject(new Error(`bfv exited (${code})\n${out}`)))
+  })
+})
+
+test.afterAll(() => {
+  bfv?.kill()
+})
+
+/** Opens the temp project through the home screen's folder picker. */
+async function openProject(page: Page): Promise<void> {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Open folder' }).click()
+  const dialog = page.getByRole('dialog')
+  const pathInput = dialog.getByRole('textbox', { name: 'Folder path' })
+  await pathInput.fill(project)
+  await pathInput.press('Enter')
+  await dialog.getByRole('button', { name: 'Open this folder' }).click()
+  await expect(page.locator('[data-tree-path="README.md"]')).toBeVisible()
+}
+
+/**
+ * Drags one tree row onto another with a real DataTransfer. Playwright's
+ * dragTo would need a visible drop zone; the rows are the zones here.
+ */
+async function dragRow(page: Page, from: string, to: string): Promise<void> {
+  await page.evaluate(
+    ([from, to]) => {
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-tree-path]')]
+      const source = rows.find((el) => el.dataset.treePath === from)
+      const target = rows.find((el) => el.dataset.treePath === to)
+      if (!source || !target) throw new Error(`missing row: ${!source ? from : to}`)
+      const data = new DataTransfer()
+      data.setData('application/x-bfv-path', from)
+      source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: data }))
+      target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }))
+      target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
+      source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }))
+    },
+    [from, to],
+  )
+}
+
+test('moves a root file into a folder and back to the root', async ({ page }) => {
+  await openProject(page)
+
+  // Into the folder: expand it first so its listing is loaded.
+  await page.locator('[data-tree-path="shared"]').click()
+  await expect(page.locator('[data-tree-path="shared/keep.txt"]')).toBeVisible()
+  await dragRow(page, '.dockerignore', 'shared')
+
+  await expect(page.locator('[data-tree-path="shared/.dockerignore"]')).toBeVisible()
+  await expect(page.locator('[data-tree-path=".dockerignore"]')).toHaveCount(0)
+  expect(fs.existsSync(path.join(project, 'shared', '.dockerignore'))).toBe(true)
+
+  // Back to the root, dropped on a root file row (the root has no empty space).
+  await dragRow(page, 'shared/.dockerignore', 'README.md')
+
+  await expect(page.locator('[data-tree-path=".dockerignore"]')).toBeVisible()
+  await expect(page.locator('[data-tree-path="shared/.dockerignore"]')).toHaveCount(0)
+  expect(fs.readFileSync(path.join(project, '.dockerignore'), 'utf8')).toBe('node_modules\n')
+  expect(fs.existsSync(path.join(project, 'shared', '.dockerignore'))).toBe(false)
+})

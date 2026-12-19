@@ -214,6 +214,17 @@ func TestMoveRenamesAndRelocates(t *testing.T) {
 		t.Fatalf("moved dir still at the old path: %v", err)
 	}
 
+	// Back to the root: the destination is the root itself, an empty parent.
+	if err := r.Move("nested/deep/inner.txt", "inner.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "inner.txt")); err != nil || string(data) != "inner" {
+		t.Fatalf("back at root = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "deep", "inner.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file still in the folder: %v", err)
+	}
+
 	// The same path is a no-op.
 	if err := r.Move("nested/deep", "nested/deep"); err != nil {
 		t.Fatalf("no-op move = %v", err)

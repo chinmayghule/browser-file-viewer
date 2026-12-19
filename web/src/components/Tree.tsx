@@ -401,8 +401,9 @@ export function Tree() {
                     if (!hasPathData(e.dataTransfer)) return
                     e.preventDefault()
                     e.stopPropagation()
-                    if (e.dataTransfer) e.dataTransfer.dropEffect = row.entry.dir ? 'move' : 'none'
-                    setDropTarget(row.entry.dir ? row.entry.path : null)
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+                    // A file row is a target too: its parent directory is.
+                    setDropTarget(row.entry.dir ? row.entry.path : parentOf(row.entry.path))
                   }}
                   onDragLeave={(e) => {
                     const next = e.relatedTarget as Node | null
@@ -413,9 +414,13 @@ export function Tree() {
                     e.preventDefault()
                     e.stopPropagation()
                     setDropTarget(null)
-                    if (!row.entry.dir) return
                     const from = e.dataTransfer?.getData(PATH_MIME)
-                    if (from) requestMove(from, `${row.entry.path}/${baseName(from)}`)
+                    if (!from) return
+                    // Dropping on a folder moves into it; dropping on a file
+                    // moves next to it - that is how an entry gets back to
+                    // the root when every root row is a file.
+                    const parent = row.entry.dir ? row.entry.path : parentOf(row.entry.path)
+                    requestMove(from, parent ? `${parent}/${baseName(from)}` : baseName(from))
                   }}
                   onDragEnd={() => setDropTarget(null)}
                 />

@@ -88,10 +88,12 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 ## Data model and persistence
 
-- Server: the project root comes from the CLI argument; the token is per run; nothing
-  is persisted server-side.
-- Web localStorage: settings, and per project the session (tab paths, order, active
-  path, modes). No file contents are persisted.
+- Server: the project root is optional - `bfv [project-dir]` opens one at start and
+  `POST /api/root` switches it at runtime (`GET /api/info` reports it, `GET /api/browse`
+  feeds the folder picker); the token is per run; nothing is persisted server-side.
+- Web localStorage: settings, per root the session (tab paths, order, active path,
+  modes - `bfv-sessions`, at most 10 roots, the old single `bfv-session` blob still
+  migrates) and the recents list (`bfv-recents`). No file contents are persisted.
 - Wire: HTTP JSON for listings, reads and saves; WebSocket for watch events, search
   streams and LSP traffic.
 

@@ -59,6 +59,35 @@ new one reaches parity, then delete it.
       React app, its configs, lockfile and node_modules removed; README, CI and AGENTS
       rewritten for the Go + Solid tree.)
 
+## Owner issue batch (2026-12-19)
+
+Seventeen issues from owner testing, grouped into parallel workstreams (one worktree
+each, merged in order with the full gates). Numbers are the owner's.
+
+- [ ] W1 Search (#8): Ctrl+P is not the VS Code-like file/folder quick open it was in
+      the old app - there is none, the shortcut just focuses the content-search input;
+      rebuild fuzzy quick open over files and folders with a VS Code-like palette UI
+      (keyboard nav), verified on ecom-v0 with `app.module.ts`; revisit the
+      content-search UI at the same time.
+- [ ] W2 Tree ops: (#2) a file moved from the root into a folder cannot be moved back
+      to the root (ecom-v0: `.dockerignore` into `shared/`); (#4) multi-select of
+      files/folders (Ctrl/Shift) with bulk actions; (#5) delete files/folders from the
+      tree (server endpoint + confirmation); (#9) closing a project leaves the old
+      project's content in the sidebar.
+- [ ] W3 Persistence (#3): reopening the app restores nothing - the session is only
+      written on root switches, never when tabs or expanded dirs change.
+- [ ] W4 Rendering: (#10) mermaid diagrams do not render in the markdown preview;
+      (#11) SVG files do not render.
+- [ ] W5 Editor settings: (#12) file zoom steps 5% and snaps to the next step from any
+      manual value (110 -> 115, 117 -> 120, never 117 + 5); (#13) the file font family
+      setting does not apply, and Inter + Cascadia Code are missing; (#14) indentation
+      settings - tabs or spaces, indent size.
+- [ ] W6 UI polish: (#1) the sidebar visibility toggle stays on the left when the
+      sidebar is moved right - it should read as part of the sidebar; (#7) contrast
+      issues on many elements; (#15) squircle shapes on UI elements; (#16) animate the
+      sidebar open/close; (#17) accessibility options - reduce motion.
+- [ ] W7 Responsiveness (#6): the layout does not adapt to narrow windows.
+
 ## Verification gates
 
 - [x] `web/`: `pnpm test`, `pnpm test:e2e`, `pnpm build` (the build runs `tsc -b`, the

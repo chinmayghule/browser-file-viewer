@@ -64,6 +64,14 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
       filesystem for a picker and switches the active root at runtime, restarting the
       watcher and resetting the LSP. (`POST /api/root`, `GET /api/browse`, optional CLI
       directory; web home screen, folder picker, recents and per-root sessions.)
+- [ ] FR23 Quick open: Ctrl+P opens a VS Code-like palette that fuzzy-searches every
+      file and folder in the project, with keyboard navigation.
+- [ ] FR24 Tree multi-select: files and folders can be multi-selected (Ctrl/Shift) and
+      acted on together.
+- [ ] FR25 Delete: files and folders can be deleted from the tree, with confirmation.
+- [ ] FR26 Editor indentation: the editor uses tabs or spaces, with a configurable
+      indent size.
+- [ ] FR27 Fonts: Inter and Cascadia Code are available in the editor font settings.
 
 ## Non-functional
 
@@ -89,6 +97,9 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 - [x] NFR7 Large projects: a 35k-file project browses without freezing. (35,007
       files: root listing 295ms, a 5,000-file directory expands in 82ms with 42 DOM
       rows, worst interaction 309ms at 30,000 entries, server ~13MB RSS.)
+- [ ] NFR8 Responsive: the layout adapts to narrow windows and small screens.
+- [ ] NFR9 Accessibility: a reduce-motion option, and UI contrast stays readable in
+      both themes.
 
 ## Data model and persistence
 

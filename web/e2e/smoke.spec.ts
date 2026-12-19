@@ -23,6 +23,7 @@ test.beforeAll(async () => {
   )
   // Over the 1MB guard: rendered as escaped plain text.
   fs.writeFileSync(path.join(project, 'big.md'), `# Big\n\n${'word '.repeat(250_000)}`)
+  fs.writeFileSync(path.join(project, 'rename-me.ts'), 'export const n = 1\n')
   fs.mkdirSync(path.join(project, 'big'))
   for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(project, 'big', `f${i}.ts`), `export const n = ${i}\n`)
 
@@ -61,6 +62,31 @@ test('edits and saves with Ctrl+S', async ({ page }) => {
   await expect
     .poll(() => fs.readFileSync(path.join(project, 'hello.ts'), 'utf8'))
     .toContain('edited by smoke test')
+})
+
+test('renames a file from the tree with F2', async ({ page }) => {
+  await page.goto(url)
+  const row = page.getByRole('treeitem', { name: /rename-me\.ts/ })
+  await row.click()
+  await expect(page.getByRole('tab', { name: /rename-me\.ts/ })).toBeVisible()
+  await row.focus()
+  await page.keyboard.press('F2')
+  const input = page.getByRole('textbox', { name: /Rename rename-me\.ts/ })
+  await input.fill('renamed-me.ts')
+  await input.press('Enter')
+  await expect(page.getByRole('treeitem', { name: /renamed-me\.ts/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /renamed-me\.ts/ })).toBeVisible()
+  expect(fs.existsSync(path.join(project, 'renamed-me.ts'))).toBe(true)
+  expect(fs.existsSync(path.join(project, 'rename-me.ts'))).toBe(false)
+
+  // Rename it back so a retry starts from the same project.
+  const renamed = page.getByRole('treeitem', { name: /renamed-me\.ts/ })
+  await renamed.focus()
+  await page.keyboard.press('F2')
+  const back = page.getByRole('textbox', { name: /Rename renamed-me\.ts/ })
+  await back.fill('rename-me.ts')
+  await back.press('Enter')
+  await expect(page.getByRole('treeitem', { name: /rename-me\.ts/ })).toBeVisible()
 })
 
 test('keeps the tree virtualized for a large directory', async ({ page }) => {

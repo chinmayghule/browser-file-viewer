@@ -78,6 +78,11 @@ export class Api {
     await this.request(`/api/file?path=${encodeURIComponent(path)}`, { method: 'PUT', body: content })
   }
 
+  /** Renames or moves one entry; `to` is the full destination path. */
+  async move(from: string, to: string): Promise<void> {
+    await this.request(`/api/move?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { method: 'POST' })
+  }
+
   /** Streams search matches as they arrive from the server. */
   async search(query: string, onMatch: (m: Match) => void, signal?: AbortSignal): Promise<void> {
     const res = await this.request(`/api/search?q=${encodeURIComponent(query)}`, { signal })

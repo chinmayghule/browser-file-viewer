@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.spyOn(api, 'read').mockImplementation(async (path: string) => `contents of ${path}`)
   vi.spyOn(api, 'list').mockResolvedValue([])
   vi.spyOn(api, 'info').mockResolvedValue({ root: '/repo', name: 'repo' })
+  vi.spyOn(api, 'move').mockResolvedValue(undefined)
 })
 
 async function open(...paths: string[]): Promise<void> {
@@ -141,6 +142,29 @@ describe('toggleMode', () => {
   })
 })
 
+describe('handleFsEvents', () => {
+  it('does not flag a dirty tab when the disk still matches its saved copy', async () => {
+    vi.mocked(api.read).mockResolvedValue('base')
+    await open('echo.txt')
+    actions.setDoc('echo.txt', 'edited')
+
+    await actions.handleFsEvents([{ path: 'echo.txt', op: 'write' }])
+
+    expect(store.tabs[0].changedOnDisk).toBe(false)
+  })
+
+  it('flags a dirty tab when the disk changed under it', async () => {
+    vi.mocked(api.read).mockResolvedValue('base')
+    await open('changed.txt')
+    actions.setDoc('changed.txt', 'edited')
+    vi.mocked(api.read).mockResolvedValue('someone else')
+
+    await actions.handleFsEvents([{ path: 'changed.txt', op: 'write' }])
+
+    expect(store.tabs[0].changedOnDisk).toBe(true)
+  })
+})
+
 describe('persistSession', () => {
   it('writes root, tabs, active and expanded as JSON', async () => {
     await actions.loadInfo()
@@ -257,5 +281,63 @@ describe('settings boot', () => {
 
     expect(fresh.store.settings.wordWrap).toBe(true)
     expect(fresh.store.settings.shortcuts).toEqual(DEFAULT_SHORTCUTS)
+
+  })
+})
+
+describe('renameEntry', () => {
+  it('moves the entry, its tab, the active path and the zoom', async () => {
+    await open('dir/a.ts', 'dir/b.ts')
+    actions.activate('dir/a.ts')
+    actions.zoomTab('dir/a.ts', 0.5)
+    await actions.loadDir('dir')
+
+    await actions.renameEntry('dir/a.ts', 'renamed.ts')
+
+    expect(api.move).toHaveBeenCalledWith('dir/a.ts', 'dir/renamed.ts')
+    expect(paths()).toEqual(['dir/renamed.ts', 'dir/b.ts'])
+    expect(store.active).toBe('dir/renamed.ts')
+    expect(store.tabs[0].zoom).toBe(1.5)
+    expect(store.tabs[0].doc).toBe('contents of dir/a.ts')
+  })
+
+  it('is a no-op for an unchanged name', async () => {
+    await open('same.ts')
+    await actions.renameEntry('same.ts', 'same.ts')
+    expect(api.move).not.toHaveBeenCalled()
+  })
+
+  it('keeps the state and reports when the server refuses', async () => {
+    await open('busy.ts')
+    vi.mocked(api.move).mockRejectedValueOnce(new Error('target already exists'))
+
+    await actions.renameEntry('busy.ts', 'taken.ts')
+
+    expect(paths()).toEqual(['busy.ts'])
+    expect(store.status).toContain('failed')
+  })
+})
+
+describe('moveEntry', () => {
+  it('moves a directory with its listing, expanded state and tabs', async () => {
+    vi.mocked(api.list).mockImplementation(async (path: string) =>
+      path === 'proj'
+        ? [{ name: 'src', path: 'proj/src', dir: true, mtime: 1 }]
+        : path === 'proj/src'
+          ? [{ name: 'x.ts', path: 'proj/src/x.ts', dir: false, mtime: 1 }]
+          : [],
+    )
+    await actions.loadDir('proj')
+    await actions.toggleDir('proj/src')
+    await open('proj/src/x.ts')
+
+    await actions.moveEntry('proj/src', 'proj/lib')
+
+    expect(api.move).toHaveBeenCalledWith('proj/src', 'proj/lib')
+    expect(store.entries['proj'].map((e) => e.path)).toEqual(['proj/lib'])
+    expect(store.entries['proj/lib'].map((e) => e.path)).toEqual(['proj/lib/x.ts'])
+    expect(store.expanded['proj/lib']).toBe(true)
+    expect(store.expanded['proj/src']).toBeUndefined()
+    expect(paths()).toEqual(['proj/lib/x.ts'])
   })
 })

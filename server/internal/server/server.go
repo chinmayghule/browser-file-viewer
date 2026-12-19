@@ -63,6 +63,7 @@ func New(root *fsops.Root, token string) *Server {
 	s.mux.HandleFunc("GET /api/tree", s.handleList)
 	s.mux.HandleFunc("GET /api/file", s.handleRead)
 	s.mux.HandleFunc("PUT /api/file", s.handleSave)
+	s.mux.HandleFunc("POST /api/move", s.handleMove)
 	s.mux.HandleFunc("GET /api/raw", s.handleRaw)
 	s.mux.HandleFunc("GET /api/search", s.handleSearch)
 	s.mux.HandleFunc("GET /api/info", s.handleInfo)
@@ -220,6 +221,22 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleMove renames or relocates a file or directory. A rename is a move
+// whose target shares the source's parent directory.
+func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
+	from := r.URL.Query().Get("from")
+	to := r.URL.Query().Get("to")
+	if from == "" || to == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing from or to"})
+		return
+	}
+	if err := s.root.Move(from, to); err != nil {
+		s.fsError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // handleSearch streams matches as newline-delimited JSON.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
@@ -256,6 +273,12 @@ func (s *Server) fsError(w http.ResponseWriter, err error) {
 	case errors.Is(err, fsops.ErrBinary):
 		status = http.StatusUnsupportedMediaType
 	case errors.Is(err, fsops.ErrNotRegular):
+		status = http.StatusBadRequest
+	case errors.Is(err, fsops.ErrExists):
+		status = http.StatusConflict
+	case errors.Is(err, fsops.ErrMissingParent):
+		status = http.StatusNotFound
+	case errors.Is(err, fsops.ErrSelfMove), errors.Is(err, fsops.ErrRootMove):
 		status = http.StatusBadRequest
 	case errors.Is(err, os.ErrNotExist):
 		status = http.StatusNotFound

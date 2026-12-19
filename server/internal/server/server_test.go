@@ -133,6 +133,66 @@ func TestTreeAndFileRoundtrip(t *testing.T) {
 	}
 }
 
+func TestMoveEndpoint(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if w := do(t, h, "POST", "/api/move?from=a.txt&to=b.txt", "", auth); w.Code != http.StatusNoContent {
+		t.Fatalf("rename = %d, want 204 (%s)", w.Code, w.Body.String())
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "b.txt")); err != nil || string(data) != "hello" {
+		t.Fatalf("renamed file = %q, %v", data, err)
+	}
+
+	if w := do(t, h, "POST", "/api/move?from=b.txt&to=sub/c.txt", "", auth); w.Code != http.StatusNoContent {
+		t.Fatalf("move = %d, want 204", w.Code)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "sub", "c.txt")); err != nil || string(data) != "hello" {
+		t.Fatalf("moved file = %q, %v", data, err)
+	}
+}
+
+func TestMoveEndpointErrors(t *testing.T) {
+	s, dir := newTestServer(t)
+	h := s.Handler()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "existing.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		method string
+		target string
+		mod    func(*http.Request)
+		want   int
+	}{
+		{"missing params", "POST", "/api/move", auth, http.StatusBadRequest},
+		{"missing to", "POST", "/api/move?from=a.txt", auth, http.StatusBadRequest},
+		{"escape", "POST", "/api/move?from=a.txt&to=../evil.txt", auth, http.StatusBadRequest},
+		{"exists", "POST", "/api/move?from=a.txt&to=existing.txt", auth, http.StatusConflict},
+		{"missing parent", "POST", "/api/move?from=a.txt&to=nope/b.txt", auth, http.StatusNotFound},
+		{"missing source", "POST", "/api/move?from=nope.txt&to=b.txt", auth, http.StatusNotFound},
+		// Only POST is registered; other methods fall through to the asset
+		// handler, which 404s every /api/ path (same as the other endpoints).
+		{"wrong method", "GET", "/api/move?from=a.txt&to=b.txt", auth, http.StatusNotFound},
+		{"no token", "POST", "/api/move?from=a.txt&to=b.txt", nil, http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		if w := do(t, h, c.method, c.target, "", c.mod); w.Code != c.want {
+			t.Errorf("%s = %d, want %d (%s)", c.name, w.Code, c.want, w.Body.String())
+		}
+	}
+}
+
 func TestSearchEndpoint(t *testing.T) {
 	s, dir := newTestServer(t)
 	h := s.Handler()

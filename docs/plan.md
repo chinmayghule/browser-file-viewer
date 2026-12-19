@@ -22,12 +22,14 @@ new one reaches parity, then delete it.
 - [x] P0.5 Styling stack: Tailwind v4 + Solid UI (the shadcn port for Solid, over
       `@ui-sdk/solid`), old-app tokens and fonts, styles split by concern under
       `web/src/styles/`. (`8b008f9`.)
-- [ ] P1 Server core: bind 127.0.0.1, per-session token (URL query/header), Origin check
+- [x] P1 Server core: bind 127.0.0.1, per-session token (URL query/header), Origin check
       on WS; embedded frontend; FS API - lazy one-level listing, streaming read, atomic
       save (temp + rename), path-traversal guard, size caps. Go tests. One push per
-      endpoint group. (Auth, loopback guard, tree/read/save endpoints, embedded frontend
-      with SPA fallback and token cookie done; WS + Origin check pending.)
-- [ ] P2 Web shell: layout (sidebar tree, tab strip, editor pane, status bar); virtualized
+      endpoint group. (Auth, loopback guard, tree/read/save/raw endpoints, search, watch
+      hub, embedded frontend with SPA fallback and token cookie done; WS Origin check
+      verified live - a foreign Origin gets 403, same-origin and native clients
+      upgrade; Go tests green.)
+- [x] P2 Web shell: layout (sidebar tree, tab strip, editor pane, status bar); virtualized
       tree fed by the server; tabs; one CodeMirror EditorView with swapped EditorState per
       tab; dynamic language loading; Ctrl+S save. Push: `feat(web): editor shell`.
       (Layout, lazy tree, tabs, CM6 editor with per-tab state, dynamic languages and save
@@ -39,23 +41,27 @@ new one reaches parity, then delete it.
       streams NDJSON results and opens hits; live tree refresh verified in Chrome.)
 - [ ] P4 LSP: Go process manager (lazy spawn per file type, JSON-RPC stdio <-> WebSocket,
       idle kill) + frontend LSP client; diagnostics, hover, completion. Push per language.
-- [ ] P5 Markdown + mermaid: port the rendered preview, block chrome, lazy mermaid.
+- [x] P5 Markdown + mermaid: port the rendered preview, block chrome, lazy mermaid.
       (Preview with sanitized HTML, tables, code fences and lazy mermaid plus the
-      raw/preview toggle done; block chrome - sticky scrollbars, fullscreen,
-      zoom/pan, copy - still to port.)
-- [ ] P6 Comfort + polish: themes, app/per-file zoom, font settings, sidebar layout,
+      raw/preview toggle done; block chrome ported - sticky scrollbars, fullscreen
+      overlay with zoom/pan, copy buttons - verified in Chrome and Firefox.)
+- [x] P6 Comfort + polish: themes, app/per-file zoom, font settings, sidebar layout,
       session restoration; cross-browser verification; RAM/CPU measurement against the
       budget (server < 50MB idle, near-zero CPU; frontend 45-100MB). (Session restore
-      of tabs, order, active file, modes and expanded dirs done. Settings panel -
-      theme light/dark/system, editor font size, app zoom, sidebar width - done.)
+      of tabs, order, active file, modes and expanded dirs; settings panel - theme
+      light/dark/system, editor font size, app zoom, sidebar width, word wrap, LSP;
+      verified in Chrome and Firefox; budgets: server 8.2MB RSS and 0.2% idle CPU,
+      frontend +83-90MB RSS.)
 - [ ] P7 Retirement: delete the old React app and its deps; final docs pass.
 
 ## Verification gates
 
-- [ ] `web/`: `pnpm lint`, `pnpm typecheck`, `pnpm test:run`, `pnpm build`
-- [ ] `server/`: `go vet ./...`, `go test ./...`, `go build ./...`
-- [ ] Browser smoke on Chromium and Firefox (Playwright harness in `/tmp`).
-- [ ] Budgets: server RSS and idle CPU; frontend memory on a real project.
+- [x] `web/`: `pnpm test`, `pnpm test:e2e`, `pnpm build` (the build runs `tsc -b`, the
+      typecheck; no linter is configured yet)
+- [x] `server/`: `go vet ./...`, `go test ./...`, `go build ./...`
+- [x] Browser smoke on Chromium and Firefox (`web/e2e` via `pnpm test:e2e`)
+- [x] Budgets: server RSS and idle CPU; frontend memory on a real project (8.2MB,
+      0.2% idle; browser +83-90MB)
 
 ## Decisions
 
@@ -98,3 +104,6 @@ new one reaches parity, then delete it.
 - The open items of the 2026-12-18 owner batch (5/7/10/13: real-browser move/rename,
   Firefox freeze, home reopen prompt, on-disk rename) are superseded by the pivot;
   the tree virtualization and Firefox lessons carry over.
+- 2026-12-19 editor e2e smoke: `web/e2e` Playwright smoke on Chromium and Firefox;
+  it exposed lost keystrokes typed while a tab's language/LSP still loads - the state
+  now installs synchronously and the language is swapped in via a Compartment.

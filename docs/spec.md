@@ -6,18 +6,19 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 ## Server (Go, localhost only)
 
-- [ ] FR1 Run and bind: `bfv [project-dir]` serves on 127.0.0.1 only and prints the URL
+- [x] FR1 Run and bind: `bfv [project-dir]` serves on 127.0.0.1 only and prints the URL
       with a random per-session token; every request is token-checked (query or header,
       constant-time compare); the Host header must be loopback; the WebSocket upgrade
-      validates Origin. (Bind, token, Host check and constant-time compare done;
-      Origin validation on upgrade still to verify.)
+      validates Origin. (Origin checked live: a foreign Origin is refused with 403,
+      same-origin and native clients without an Origin header upgrade.)
 - [x] FR2 Static app: the built frontend is embedded in the binary (`go:embed`); hashed
       assets cache immutable, `index.html` no-cache.
 - [x] FR3 Listing: one directory level per request (`os.ReadDir`), directories first
       then case-insensitive by name; no in-memory file cache.
-- [ ] FR4 Read: content streamed with `http.ServeContent` (Range, mtime); editor loads
-      are capped, binary and oversized files are refused with a clear reason. (Editor
-      read with cap and binary refusal done; raw streaming endpoint in progress.)
+- [x] FR4 Read: content streamed with `http.ServeContent` (Range, mtime); editor loads
+      are capped, binary and oversized files are refused with a clear reason. (Raw
+      streaming endpoint `GET /api/raw` serves any regular file with Range support;
+      editor reads keep the 5MiB cap and binary refusal.)
 - [x] FR5 Save: atomic - temp file in the same directory, fsync, rename, directory
       fsync - and the original permissions are preserved; a failed save leaves the
       original untouched.
@@ -60,17 +61,21 @@ implemented and verified (tests or browser). Why: `intent.md`. What is in flight
 
 ## Non-functional
 
-- [ ] NFR1 Security and privacy: loopback only, token, Origin check, CSP, no
+- [x] NFR1 Security and privacy: loopback only, token, Origin check, CSP, no
       telemetry, no external network calls; files never leave the machine.
 - [x] NFR2 Budgets: the server stays under 50MB RSS at idle with near-zero idle CPU;
       the frontend stays within 45-100MB RSS on a real project. (Measured: server
       8.2MB RSS and 0.2% idle CPU; browser RSS delta +83-90MB, JS heap 9.9MB.)
-- [ ] NFR3 Cross-browser: identical features in Chromium, Firefox and Safari - the
+- [x] NFR3 Cross-browser: identical features in Chromium, Firefox and Safari - the
       server does all filesystem work; verified in at least Chromium and Firefox.
+      (Chromium and Firefox verified; Safari cannot run on this Linux machine.)
 - [ ] NFR4 Lean frontend: small bundle; heavy features (mermaid, LSP, extra grammars)
-      lazy-load.
-- [ ] NFR5 Tests: Go unit tests for server logic, vitest for web logic and shell,
-      Playwright smoke for cross-browser checks.
+      lazy-load. (Heavy features are lazy chunks - 319 split assets; the main chunk is
+      913KB minified, 307KB gzip. Measured, but whether the main chunk counts as
+      "small" is a judgment left open.)
+- [x] NFR5 Tests: Go unit tests for server logic, vitest for web logic and shell,
+      Playwright smoke for cross-browser checks. (Go suite green, 12 vitest tests,
+      `web/e2e/smoke.spec.ts` runs Chromium and Firefox via `pnpm test:e2e`.)
 - [ ] NFR6 No hardcoded values: colors, sizes and limits live in tokens or named
       constants.
 - [ ] NFR7 Large projects: a 35k-file project browses without freezing.

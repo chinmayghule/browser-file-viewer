@@ -1,40 +1,83 @@
-import { Show } from 'solid-js'
+import { createMemo, Show } from 'solid-js'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { actions, isDirty, isMarkdown, store } from '../state/store'
+import { getFileStats } from '../lib/fileStats'
+
+const percent = (factor: number) => `${Math.round(factor * 100)}%`
 
 export function StatusBar() {
   const active = () => store.tabs.find((t) => t.path === store.active)
+  const stats = createMemo(() => getFileStats(active()?.doc ?? ''))
+
   const language = () => {
     const path = active()?.path
     if (!path) return ''
     return LanguageDescription.matchFilename(languages, path)?.name ?? 'Plain text'
   }
+
+  /** Files in the directories loaded so far: the tree lists lazily. */
+  const fileCount = createMemo(() => {
+    const paths = new Set<string>()
+    for (const entries of Object.values(store.entries)) {
+      for (const entry of entries) if (!entry.dir) paths.add(entry.path)
+    }
+    return paths.size
+  })
+
   return (
-    <div class="flex gap-4 border-t border-border bg-sidebar px-3 py-1 text-xs text-muted-foreground">
-      <span class="flex-1 truncate">{store.status || active()?.path || ''}</span>
-      <Show when={active()}>
+    <div class="flex h-6 items-center gap-2.5 overflow-hidden border-t border-border bg-sidebar px-2 text-xs whitespace-nowrap text-muted-foreground">
+      <span class="min-w-0 flex-1 truncate" title={active()?.path ?? store.status}>
+        {store.status || active()?.path || 'No file open'}
+      </span>
+
+      <Show
+        when={active()}
+        fallback={
+          <>
+            <Show
+              when={fileCount() > 0}
+              fallback={<span class="flex-none">Open a file from the tree</span>}
+            >
+              <span class="flex-none">
+                {fileCount()} file{fileCount() === 1 ? '' : 's'}
+              </span>
+            </Show>
+          </>
+        }
+      >
         {(tab) => (
           <>
-            <span>{language()}</span>
-            <span>
+            <span class="flex-none">{language()}</span>
+            <span class="flex-none">
               Ln {store.cursor.line}, Col {store.cursor.col}
             </span>
-            <span>{tab().doc.split('\n').length} lines</span>
-            <span class={isDirty(tab()) ? 'text-[var(--highlight)]' : undefined}>
+            <span class="flex-none">{stats().lines} lines</span>
+            <span class="flex-none">{stats().words} words</span>
+            <span class="flex-none">{stats().chars} chars</span>
+            <span class={`flex-none ${isDirty(tab()) ? 'text-[var(--highlight)]' : ''}`}>
               {isDirty(tab()) ? 'modified' : 'saved'}
             </span>
             <Show when={isMarkdown(tab().path)}>
               <button
-                class="cursor-pointer rounded border border-border px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                type="button"
+                class="flex-none cursor-pointer rounded border border-border px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                title="Toggle raw/preview"
                 onClick={() => actions.toggleMode(tab().path)}
               >
                 {tab().mode === 'preview' ? 'raw' : 'preview'}
               </button>
             </Show>
+            <span class="flex-none" title="File zoom (Alt +/-)">
+              File {percent(tab().zoom)}
+            </span>
           </>
         )}
       </Show>
+
+      <span class="flex-none" title="App zoom (Ctrl +/-)">
+        App {percent(store.settings.zoom)}
+      </span>
     </div>
   )
 }

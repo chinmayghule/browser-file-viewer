@@ -1,13 +1,15 @@
 import { For, Show } from 'solid-js'
 import { actions, store } from '../state/store'
 
+const SEARCH_DEBOUNCE_MS = 250
+
 export function Search() {
   let input: HTMLInputElement | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const onInput = (value: string) => {
     clearTimeout(timer)
-    timer = setTimeout(() => actions.search(value), 250)
+    timer = setTimeout(() => actions.search(value), SEARCH_DEBOUNCE_MS)
   }
 
   const clear = () => {
@@ -20,7 +22,7 @@ export function Search() {
       <input
         ref={input}
         class="m-2 px-2.5 py-1.5 bg-background text-foreground border border-border rounded-sm outline-none focus:border-[var(--highlight)]"
-        placeholder="Search in files\u2026"
+        placeholder="Search in files…"
         aria-label="Search in files"
         onInput={(e) => onInput(e.currentTarget.value)}
         onKeyDown={(e) => {

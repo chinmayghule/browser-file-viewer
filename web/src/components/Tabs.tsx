@@ -27,7 +27,7 @@ export function Tabs() {
           >
             <span class="truncate">{tab.path.split('/').pop()}</span>
             <Show when={tab.changedOnDisk}>
-              <span class="text-yellow-300" aria-label="changed on disk" title="changed on disk">
+              <span class="text-[var(--warning-fg)]" aria-label="changed on disk" title="changed on disk">
                 ⚠
               </span>
             </Show>

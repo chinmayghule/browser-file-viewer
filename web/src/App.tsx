@@ -7,6 +7,7 @@ import { Editor } from './components/Editor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { Search } from './components/Search'
 import { Settings } from './components/Settings'
+import { DEFAULT_FILE_ZOOM, FILE_ZOOM, FONT_STACKS, SIDEBAR_WIDTH } from './lib/constants'
 
 export default function App() {
   const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -38,15 +39,15 @@ export default function App() {
         }
         if (e.altKey && (e.key === '+' || e.key === '=')) {
           e.preventDefault()
-          if (store.active) actions.zoomTab(store.active, 0.1)
+          if (store.active) actions.zoomTab(store.active, FILE_ZOOM.step)
         }
         if (e.altKey && e.key === '-') {
           e.preventDefault()
-          if (store.active) actions.zoomTab(store.active, -0.1)
+          if (store.active) actions.zoomTab(store.active, -FILE_ZOOM.step)
         }
         if (e.altKey && e.key === '0') {
           e.preventDefault()
-          if (store.active) actions.setTabZoom(store.active, 1)
+          if (store.active) actions.setTabZoom(store.active, DEFAULT_FILE_ZOOM)
         }
       }
       window.addEventListener('keydown', onKey)
@@ -95,10 +96,7 @@ export default function App() {
       root.style.colorScheme = dark ? 'dark' : 'light'
       root.style.setProperty('--editor-font', `${settings.fontSize}px`)
       root.style.setProperty('--sidebar-width', `${settings.sidebarWidth}px`)
-      document.body.style.fontFamily =
-        settings.fontFamily === 'inter'
-          ? "'Inter Variable', ui-sans-serif, system-ui, sans-serif"
-          : 'system-ui, sans-serif'
+      document.body.style.fontFamily = FONT_STACKS[settings.fontFamily]
       const app = document.getElementById('root')
       if (app) app.style.zoom = String(settings.zoom)
       actions.persistSettings()
@@ -119,7 +117,7 @@ export default function App() {
     const startWidth = store.settings.sidebarWidth
     const move = (ev: PointerEvent) => {
       const dx = sidebarRight() ? startX - ev.clientX : ev.clientX - startX
-      actions.setSetting('sidebarWidth', Math.min(480, Math.max(180, Math.round(startWidth + dx))))
+      actions.setSetting('sidebarWidth', Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, Math.round(startWidth + dx))))
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
@@ -150,18 +148,18 @@ export default function App() {
         <Tabs />
         <Show when={activeTab()?.changedOnDisk}>
           <div
-            class="flex items-center gap-3 border-b border-border bg-[#3a3000] px-3 py-1.5 text-xs text-[#e5c07b]"
+            class="flex items-center gap-3 border-b border-border bg-[var(--warning-bg)] px-3 py-1.5 text-xs text-[var(--warning-fg)]"
             role="alert"
           >
             <span>This file changed on disk while you were editing it.</span>
             <button
-              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[#4a3d00]"
+              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
               onClick={() => void actions.reloadTab(store.active!)}
             >
               Reload from disk
             </button>
             <button
-              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[#4a3d00]"
+              class="cursor-pointer rounded-sm border border-current px-2 py-0.5 text-[11px] hover:bg-[var(--warning-bg-hover)]"
               onClick={() => actions.dismissChangedOnDisk(store.active!)}
             >
               Keep my version

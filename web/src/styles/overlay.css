@@ -5,7 +5,7 @@
   inset: 0;
   z-index: 20;
   display: none;
-  background: rgb(0 0 0 / 85%);
+  background: var(--overlay-scrim);
 }
 
 .svg-overlay.open {
@@ -21,15 +21,15 @@
   height: 32px;
   font-size: 20px;
   line-height: 1;
-  color: #fff;
-  background: rgb(255 255 255 / 10%);
-  border: 1px solid rgb(255 255 255 / 25%);
+  color: var(--overlay-fg);
+  background: var(--overlay-btn-bg);
+  border: 1px solid var(--overlay-btn-border);
   border-radius: 6px;
   cursor: pointer;
 }
 
 .svg-overlay-close:hover {
-  background: rgb(255 255 255 / 20%);
+  background: var(--overlay-btn-bg-hover);
 }
 
 .svg-overlay-hint {
@@ -38,7 +38,7 @@
   left: 50%;
   z-index: 2;
   transform: translateX(-50%);
-  color: #aaa;
+  color: var(--overlay-hint);
   font-size: 12px;
   pointer-events: none;
   user-select: none;

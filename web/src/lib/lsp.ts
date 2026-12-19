@@ -5,6 +5,8 @@ import { LSPClient, languageServerExtensions, type Transport } from '@codemirror
 import type { Extension } from '@codemirror/state'
 import { api, store } from '../state/store'
 
+const LSP_INIT_TIMEOUT_MS = 5000
+
 /** Language id the Go server expects in /ws/lsp?lang=, or null. */
 export function langIdForPath(path: string): string | null {
   const ext = path.split('.').pop()?.toLowerCase() ?? ''
@@ -76,7 +78,7 @@ async function connect(lang: string): Promise<LSPClient> {
     await Promise.race([
       client.initializing,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('lsp init timeout')), 5000)
+        timer = setTimeout(() => reject(new Error('lsp init timeout')), LSP_INIT_TIMEOUT_MS)
       }),
     ])
   } finally {

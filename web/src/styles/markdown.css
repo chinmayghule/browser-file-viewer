@@ -101,14 +101,14 @@
 }
 
 .code-copy.copied {
-  color: #7ee787;
-  border-color: #7ee787;
+  color: var(--success);
+  border-color: var(--success);
   opacity: 1;
 }
 
 .code-copy.copy-failed {
-  color: #e57373;
-  border-color: #e57373;
+  color: var(--danger);
+  border-color: var(--danger);
   opacity: 1;
 }
 
@@ -160,7 +160,7 @@
 }
 
 .mermaid-error {
-  color: #e57373;
+  color: var(--danger);
   font-family: var(--mono);
   white-space: pre-wrap;
 }

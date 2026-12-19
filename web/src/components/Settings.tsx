@@ -6,6 +6,7 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { Slider } from '~/components/ui/slider'
+import { APP_ZOOM, FONT_SIZE, SIDEBAR_WIDTH } from '../lib/constants'
 
 const THEME_OPTIONS: { value: SettingsType['theme']; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -23,9 +24,6 @@ const SIDEBAR_SIDES: { value: SettingsType['sidebarSide']; label: string }[] = [
   { value: 'right', label: 'Right' },
 ]
 
-const APP_ZOOM = { min: 50, max: 200, step: 5 }
-const FONT_SIZE = { min: 9, max: 24, step: 1 }
-const SIDEBAR_WIDTH = { min: 180, max: 480, step: 10 }
 
 /** Label above a control, with an optional current value on the right. */
 function Field(props: { label: string; value?: string; children: JSX.Element }) {

@@ -1,5 +1,5 @@
-/* App-chrome aliases over the shadcn-style semantic tokens in tailwind.css,
-   plus the few tokens that are specific to this app. */
+/* App-chrome aliases over the shadcn-style semantic tokens in solid-ui.css,
+   plus the tokens that are specific to this app. */
 
 :root {
   --ui-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
@@ -9,16 +9,27 @@
   --tab-max-width: 200px;
 
   /* Short aliases used by the custom chrome styles. */
-  --bg: var(--background);
   --panel: var(--sidebar);
-  --panel-hover: var(--accent);
-  --active: var(--secondary);
-  --text: var(--foreground);
   --muted: var(--muted-foreground);
 
   /* Link / focus / dirty marks: a real hue instead of the neutral surfaces. */
   --highlight: #2563eb;
   --dir: #d97706;
+
+  /* Feedback colors (banners, copy buttons, mermaid errors). */
+  --warning-bg: #3a3000;
+  --warning-bg-hover: #4a3d00;
+  --warning-fg: #e5c07b;
+  --success: #7ee787;
+  --danger: #e57373;
+
+  /* Fullscreen diagram overlay. */
+  --overlay-scrim: rgb(0 0 0 / 85%);
+  --overlay-fg: #fff;
+  --overlay-btn-bg: rgb(255 255 255 / 10%);
+  --overlay-btn-bg-hover: rgb(255 255 255 / 20%);
+  --overlay-btn-border: rgb(255 255 255 / 25%);
+  --overlay-hint: #aaa;
 }
 
 .dark {

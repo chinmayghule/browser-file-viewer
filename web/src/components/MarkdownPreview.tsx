@@ -5,6 +5,8 @@ import DOMPurify from 'dompurify'
 let mermaidPromise: Promise<typeof import('mermaid').default> | undefined
 let renderSeq = 0
 
+const DIAGRAM_ZOOM = { min: 0.2, max: 8, sensitivity: 0.0015 }
+
 function loadMermaid() {
   mermaidPromise ??= import('mermaid').then((m) => {
     m.default.initialize({ startOnLoad: false, theme: 'dark' })
@@ -177,7 +179,7 @@ export function MarkdownPreview(props: { doc: string }) {
   const onWheel = (event: WheelEvent) => {
     if (!shown) return
     event.preventDefault()
-    const next = Math.min(8, Math.max(0.2, scale * Math.exp(-event.deltaY * 0.0015)))
+    const next = Math.min(DIAGRAM_ZOOM.max, Math.max(DIAGRAM_ZOOM.min, scale * Math.exp(-event.deltaY * DIAGRAM_ZOOM.sensitivity)))
     const rect = stage?.getBoundingClientRect()
     if (rect) {
       // Zoom around the pointer instead of the diagram center.

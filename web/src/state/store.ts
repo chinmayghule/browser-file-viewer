@@ -2,6 +2,10 @@
 
 import { createStore } from 'solid-js'
 import { Api, type Entry, type FsEvent, type Match, takeToken } from '../lib/api'
+import { DEFAULT_FILE_ZOOM, FILE_ZOOM } from '../lib/constants'
+
+const clampFileZoom = (zoom: number) =>
+  Math.min(FILE_ZOOM.max, Math.max(FILE_ZOOM.min, Number(zoom.toFixed(2))))
 
 export type Tab = {
   path: string
@@ -50,7 +54,7 @@ const SETTINGS_KEY = 'bfv-settings'
 const defaultSettings: Settings = {
   theme: 'system',
   fontSize: 14,
-  zoom: 1,
+  zoom: DEFAULT_FILE_ZOOM,
   sidebarWidth: 260,
   fontFamily: 'inter',
   wordWrap: false,
@@ -204,7 +208,7 @@ export const actions = {
         const doc = await api.read(path)
         known.add(path)
         setState((s) => {
-          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: 1 })
+          s.tabs.push({ path, doc, saved: doc, mode, changedOnDisk: false, zoom: DEFAULT_FILE_ZOOM })
         })
       } catch {
         // deleted since the last session
@@ -241,7 +245,7 @@ export const actions = {
     try {
       const doc = await api.read(path)
       setState((s) => {
-        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: 1 })
+        s.tabs.push({ path, doc, saved: doc, mode: isMarkdown(path) ? 'preview' : 'edit', changedOnDisk: false, zoom: DEFAULT_FILE_ZOOM })
         s.active = path
       })
     } catch (err) {
@@ -301,12 +305,12 @@ export const actions = {
   zoomTab(path: string, delta: number): void {
     const tab = tabOf(path)
     if (!tab) return
-    const zoom = Math.min(3, Math.max(0.5, Math.round((tab.zoom + delta) * 10) / 10))
+    const zoom = clampFileZoom(tab.zoom + delta)
     patchTab(path, { zoom })
   },
 
   setTabZoom(path: string, zoom: number): void {
-    if (tabOf(path)) patchTab(path, { zoom })
+    if (tabOf(path)) patchTab(path, { zoom: clampFileZoom(zoom) })
   },
 
   /** Discards local edits and takes the on-disk version. */
